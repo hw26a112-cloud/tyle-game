@@ -1,0 +1,2473 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>展開図パズル：立体クラフト</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background: linear-gradient(135deg, #f0f4f8 0%, #d9e2ec 100%);
+            user-select: none;
+            -webkit-user-select: none;
+            overflow-x: hidden;
+            touch-action: manipulation;
+        }
+        .canvas-bg {
+            background-color: #ffffff;
+            background-image: 
+                radial-gradient(#cbd5e1 1.5px, transparent 1.5px),
+                linear-gradient(to right, #f1f5f9 1px, transparent 1px),
+                linear-gradient(to bottom, #f1f5f9 1px, transparent 1px);
+            background-size: 32px 32px, 32px 32px, 32px 32px;
+        }
+        .tile-btn {
+            transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
+        }
+        .tile-btn:active {
+            transform: scale(0.94);
+        }
+        .pulse-glow {
+            animation: pulseGlow 2s infinite;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.5); }
+            50% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
+        }
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar { height: 6px; width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-800">
+
+    <!-- ヘッダー -->
+    <header class="bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-2.5 shadow-sm sticky top-0 z-20">
+        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-sky-400 flex items-center justify-center text-white shadow-md">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-800 leading-tight">展開図パズル <span class="text-indigo-600">立体クラフト</span></h1>
+                    <p class="text-[11px] text-slate-500 hidden sm:block">辺をつないで折り畳み、立体を完成させよう！</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- スコア・連続クリア -->
+                <div class="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold">
+                    <span class="text-amber-500">★</span>
+                    <span>クリア: <span id="score-val" class="text-indigo-600">0</span></span>
+                    <span class="text-slate-300">|</span>
+                    <span>連続: <span id="streak-val" class="text-emerald-600">0</span></span>
+                </div>
+
+                <!-- モード切り替え（ソロ / マルチプレイ） -->
+                <button id="multi-open-btn" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 transition cursor-pointer">
+                    <span>👥</span>
+                    <span id="mode-badge-text">マルチプレイ</span>
+                </button>
+
+                <!-- お題選択ドロップダウン（ソロ時またはホスト用） -->
+                <select id="problem-select" class="bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs sm:text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+                    <option value="random">🎲 ランダム出題</option>
+                </select>
+
+                <!-- ミュートボタン -->
+                <button id="sound-btn" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition" title="効果音切り替え">
+                    <svg id="sound-on-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z"/>
+                    </svg>
+                    <svg id="sound-off-icon" class="w-5 h-5 hidden text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 9.75L19.5 12m0 0l2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6l4.72-4.72a.75.75 0 011.28.531V19.94a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.506-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.395C2.806 8.757 3.63 8.25 4.51 8.25H6.75z"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-6xl w-full mx-auto p-3 sm:p-4 flex flex-col lg:flex-row gap-3 sm:gap-4">
+        
+        <!-- 左/上パネル：お題カード＆3Dプレビュー＆マルチプレイ情報 -->
+        <aside class="lg:w-72 flex flex-col gap-3 shrink-0">
+            <!-- お題カード -->
+            <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200/80 flex flex-row lg:flex-col items-center lg:items-stretch justify-between gap-3 relative overflow-hidden">
+                <div class="flex-1">
+                    <div class="flex items-center gap-1.5 mb-1">
+                        <span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-indigo-100 text-indigo-700" id="target-difficulty">初級</span>
+                        <span class="text-xs font-bold text-slate-400" id="target-subtitle">お題の立体</span>
+                    </div>
+                    <h2 id="target-name" class="text-xl sm:text-2xl font-extrabold text-slate-800">立方体（四角形）</h2>
+                    <p id="target-desc" class="text-xs text-slate-500 mt-1 leading-relaxed">6つの正方形をつなげて、サイコロの形になる展開図を作ろう！</p>
+                    
+                    <!-- 必要な面構成バッジ -->
+                    <div id="target-recipe" class="mt-2.5 flex flex-wrap gap-1.5">
+                        <!-- JSで動的生成 -->
+                    </div>
+                </div>
+
+                <!-- 回転する3D目標ワイヤーフレーム/ソリッドプレビュー -->
+                <div id="preview-box" class="w-24 h-24 sm:w-28 sm:h-28 lg:w-full lg:h-40 bg-slate-900 rounded-xl overflow-hidden relative shrink-0 border border-slate-700 shadow-inner">
+                    <canvas id="preview-canvas" class="w-full h-full block"></canvas>
+                    <span id="preview-label" class="absolute bottom-1.5 right-2 text-[10px] text-slate-400 font-bold pointer-events-none">目標3Dモデル</span>
+                    <!-- メンバー視点時のシークレットオーバーレイ -->
+                    <div id="secret-preview-mask" class="hidden absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-center p-2">
+                        <span class="text-2xl mb-1">🔒</span>
+                        <span class="text-xs font-extrabold text-amber-400">お題はヒミツ！</span>
+                        <span class="text-[10px] text-slate-300 mt-0.5">リーダーの指示を聞こう</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- マルチプレイパネル（参加中のみ表示） -->
+            <div id="multiplayer-panel" class="hidden bg-white rounded-2xl p-3.5 shadow-sm border border-indigo-200 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-extrabold text-slate-400">ルーム:</span>
+                        <span id="room-code-display" class="px-2 py-0.5 rounded-lg bg-indigo-600 text-white font-mono font-extrabold text-sm tracking-widest select-all">------</span>
+                        <button id="copy-code-btn" class="p-1 rounded-md hover:bg-slate-100 text-slate-500 text-xs" title="コードをコピー">📋</button>
+                    </div>
+                    <button id="leave-room-btn" class="text-[11px] font-bold text-rose-500 hover:underline">退出</button>
+                </div>
+
+                <!-- 参加者＆リーダー指名リスト -->
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[11px] font-extrabold text-slate-500">参加者（👑=リーダー）</span>
+                        <span id="host-leader-hint" class="hidden text-[10px] text-indigo-600 font-bold">タップでリーダー指名</span>
+                    </div>
+                    <div id="player-list" class="space-y-1 max-h-32 overflow-y-auto">
+                        <!-- JSで動的生成 -->
+                    </div>
+                </div>
+
+                <!-- 簡易チャット・定型指示送信 -->
+                <div class="border-t border-slate-100 pt-2">
+                    <div id="chat-messages" class="h-24 overflow-y-auto bg-slate-50 rounded-xl p-2 text-xs space-y-1 border border-slate-200/70 mb-1.5">
+                        <div class="text-slate-400 text-[11px]">チャットで相談しながら組み立てよう！</div>
+                    </div>
+                    <!-- 定型クイック指示ボタン -->
+                    <div id="quick-chat-bar" class="flex gap-1 overflow-x-auto pb-1 mb-1">
+                        <button class="quick-msg-btn px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold shrink-0" data-msg="正方形を出して！">正方形出して！</button>
+                        <button class="quick-msg-btn px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold shrink-0" data-msg="正三角形を出して！">三角形出して！</button>
+                        <button class="quick-msg-btn px-2 py-0.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-700 text-[10px] font-bold shrink-0" data-msg="長方形を出して！">長方形出して！</button>
+                        <button class="quick-msg-btn px-2 py-0.5 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-700 text-[10px] font-bold shrink-0" data-msg="それはダミーかも！">ダミーかも！</button>
+                        <button class="quick-msg-btn px-2 py-0.5 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 text-[10px] font-bold shrink-0" data-msg="OK！いい感じ👍">OK👍！</button>
+                    </div>
+                    <form id="chat-form" class="flex gap-1">
+                        <input type="text" id="chat-input" maxlength="60" placeholder="メッセージ・指示を入力..." class="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                        <button type="submit" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">送信</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 操作ガイド（ソロ時のみ表示） -->
+            <div id="solo-guide-panel" class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200/80 hidden lg:block">
+                <h3 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-2">あそびかた</h3>
+                <ul class="text-xs text-slate-600 space-y-1.5 font-medium">
+                    <li class="flex items-start gap-1.5"><span class="text-indigo-500 font-bold">1.</span> 下のパレットからタイルをタップして追加します。</li>
+                    <li class="flex items-start gap-1.5"><span class="text-indigo-500 font-bold">2.</span> ドラッグすると他のタイルの辺に<strong>ピタッと吸着</strong>します。</li>
+                    <li class="flex items-start gap-1.5"><span class="text-indigo-500 font-bold">3.</span> タイルを選んで「回転」ボタン（またはRキー / ダブルタップ）で向きを調整！</li>
+                    <li class="flex items-start gap-1.5"><span class="text-indigo-500 font-bold">4.</span> 「組み立てる！」を押すと3Dで折り畳んで判定します。</li>
+                </ul>
+            </div>
+        </aside>
+
+        <!-- 中央エリア：ワークスペースキャンバス＆コントロール -->
+        <section class="flex-1 flex flex-col gap-3 min-h-[420px]">
+            
+            <!-- ステータス・フィードバックバー -->
+            <div id="feedback-bar" class="bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-sm flex items-center justify-between gap-2 transition-all">
+                <div class="flex items-center gap-2.5">
+                    <span id="feedback-icon" class="text-lg">🧩</span>
+                    <span id="feedback-text" class="text-xs sm:text-sm font-bold text-slate-700">タイルを配置して展開図を作ろう！</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="giveup-btn" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-extrabold transition flex items-center gap-1 cursor-pointer">
+                        <span>🏳️</span> Give Up
+                    </button>
+                    <button id="skip-btn" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-extrabold transition cursor-pointer">
+                        別のお題へ ↻
+                    </button>
+                </div>
+            </div>
+
+            <!-- メインキャンバスコンテナ -->
+            <div class="relative flex-1 rounded-2xl overflow-hidden shadow-md border-2 border-slate-200 canvas-bg min-h-[340px] sm:min-h-[400px]" id="canvas-container">
+                <canvas id="main-canvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+                
+                <!-- リーダー観戦モードバッジ（マルチプレイで自分がリーダーの時） -->
+                <div id="leader-spectate-badge" class="hidden absolute top-3 right-3 bg-amber-500/95 text-white px-3 py-1.5 rounded-xl shadow-md text-xs font-extrabold flex items-center gap-1.5">
+                    <span>👑</span> あなたはリーダー（指示役）です
+                </div>
+
+                <!-- キャンバス上のフローティングツールバー（選択中タイル操作） -->
+                <div id="tile-controls" class="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 bg-white/95 backdrop-blur px-2.5 py-1.5 rounded-xl shadow-md border border-slate-200 transition-opacity">
+                    <button id="rotate-left-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-700 text-xs font-bold flex items-center gap-1 transition" title="左へ回転">
+                        ↺ 左回転
+                    </button>
+                    <button id="rotate-right-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-700 text-xs font-bold flex items-center gap-1 transition" title="右へ回転 (R)">
+                        ↻ 右回転
+                    </button>
+                    <button id="delete-tile-btn" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold flex items-center gap-1 transition" title="削除 (Delete)">
+                        ✕ 戻す/消す
+                    </button>
+                    <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+                    <button id="clear-all-btn" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-slate-500 text-xs font-bold transition">
+                        全消去
+                    </button>
+                </div>
+
+                <!-- 3D組み立てアニメーション中のオーバーレイコントロール -->
+                <div id="fold-overlay" class="hidden absolute inset-0 pointer-events-none flex flex-col justify-between p-4">
+                    <div class="self-center bg-slate-900/85 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-bold shadow-lg backdrop-blur flex items-center gap-3 pointer-events-auto">
+                        <span>3D組み立てシミュレーション中（ドラッグで視点回転）</span>
+                        <input type="range" id="fold-slider" min="0" max="100" value="100" class="w-24 sm:w-32 accent-sky-400 cursor-pointer">
+                    </div>
+                    <div class="self-center flex gap-3 pointer-events-auto">
+                        <button id="back-to-edit-btn" class="px-5 py-2.5 rounded-xl bg-white text-slate-800 font-extrabold text-sm shadow-lg border border-slate-200 hover:bg-slate-50 transition">
+                            ← 展開図の編集に戻る
+                        </button>
+                        <button id="next-problem-btn" class="hidden px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-extrabold text-sm shadow-lg hover:from-emerald-600 hover:to-teal-600 transition pulse-glow">
+                            次の問題へ進む →
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 下部コントロール：タイルパレット（または手札）＆組み立てボタン -->
+            <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                
+                <!-- タイル追加パレット / 手札エリア -->
+                <div class="flex-1 min-w-0">
+                    <div class="text-[11px] font-extrabold text-slate-400 mb-1.5 flex items-center justify-between">
+                        <span id="palette-title">タイルを追加（クリックで配置）</span>
+                        <span id="tile-count-badge" class="text-indigo-600">配置中: 0枚</span>
+                    </div>
+                    <div id="palette-container" class="flex items-center gap-2 overflow-x-auto pb-1">
+                        <!-- JSでタイルボタンを生成 -->
+                    </div>
+                </div>
+
+                <!-- 組み立て実行ボタン -->
+                <button id="assemble-btn" class="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-500 hover:from-indigo-700 hover:to-blue-600 text-white font-extrabold text-sm sm:text-base shadow-lg shadow-indigo-500/25 flex items-center justify-center gap-2 shrink-0 transition transform active:scale-95 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/>
+                    </svg>
+                    <span>組み立てる！</span>
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <!-- Give Up（ギブアップ）モーダル -->
+    <div id="giveup-modal" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 transform transition-all">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-extrabold text-rose-600 flex items-center gap-2">
+                    <span class="text-2xl">🏳️</span> <span id="giveup-title">Give Up（ギブアップ）- 正解例</span>
+                </h3>
+                <button id="close-giveup-btn" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 font-bold">✕</button>
+            </div>
+            <p id="giveup-body" class="text-sm text-slate-600 leading-relaxed mb-4"></p>
+            <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200 mb-4 flex flex-col items-center">
+                <span class="text-[11px] font-bold text-slate-400 mb-2">正解の展開図の一例</span>
+                <canvas id="giveup-canvas" width="240" height="160" class="rounded-lg"></canvas>
+            </div>
+            <button id="apply-giveup-btn" class="w-full py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-sm transition mb-2 cursor-pointer">
+                ✨ 正解の展開図を盤面に並べて組み立てる
+            </button>
+            <button id="close-giveup-ok" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm transition cursor-pointer">
+                とじる
+            </button>
+        </div>
+    </div>
+
+    <!-- マルチプレイ ロビーモーダル（ルーム作成・コード参加） -->
+    <div id="multi-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-extrabold text-slate-800 flex items-center gap-2">
+                    <span class="text-2xl">👥</span> リアルタイム協力マルチプレイ
+                </h3>
+                <button id="close-multi-btn" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 font-bold">✕</button>
+            </div>
+
+            <div class="bg-indigo-50/70 rounded-2xl p-3 mb-4 text-xs text-indigo-900 space-y-1 border border-indigo-100">
+                <p class="font-extrabold">👑 協力コミュニケーションルール</p>
+                <p>・部屋主が選んだ1人が<strong>「リーダー」</strong>になり、<strong>お題の立体だけ</strong>が見えます。</p>
+                <p>・他のメンバーにはお題が見えず、<strong>正解＋ダミーのタイル手札</strong>がランダムに配られます！</p>
+            </div>
+
+            <!-- プレイヤー名入力 -->
+            <div class="mb-4">
+                <label class="block text-xs font-extrabold text-slate-500 mb-1">あなたのニックネーム</label>
+                <input type="text" id="player-name-input" maxlength="12" placeholder="例: クラフト職人" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+
+            <div class="grid grid-cols-1 gap-3">
+                <!-- 新規ルーム作成 -->
+                <button id="create-room-btn" class="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-500 hover:from-indigo-700 hover:to-blue-600 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                    <span>🏠</span> 新しく部屋を作る（ホストになる）
+                </button>
+
+                <div class="relative flex py-1 items-center">
+                    <div class="flex-grow border-t border-slate-200"></div>
+                    <span class="flex-shrink mx-3 text-xs font-bold text-slate-400">またはコードで合流</span>
+                    <div class="flex-grow border-t border-slate-200"></div>
+                </div>
+
+                <!-- ルームコード参加 -->
+                <div class="flex gap-2">
+                    <input type="text" id="join-code-input" maxlength="6" placeholder="5桁コード (例: A7K2P)" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-extrabold uppercase tracking-widest text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button id="join-room-btn" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md transition shrink-0 cursor-pointer">
+                        合流する
+                    </button>
+                </div>
+            </div>
+
+            <p id="multi-error-msg" class="text-xs font-bold text-rose-600 mt-3 hidden"></p>
+        </div>
+    </div>
+
+    <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    /**
+     * ============================================================================
+     * 展開図パズル：立体クラフト（マルチプレイ＆非対称協力モード対応版）
+     * ============================================================================
+     */
+
+    // --- Firebase 初期化 ---
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'polyhedron-net-craft';
+    let fbApp = null, db = null, auth = null, currentUser = null;
+
+    async function initFirebase() {
+        try {
+            if (typeof __firebase_config === 'undefined') return;
+            const firebaseConfig = JSON.parse(__firebase_config);
+            fbApp = initializeApp(firebaseConfig);
+            auth = getAuth(fbApp);
+            db = getFirestore(fbApp);
+
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                currentUser = cred.user;
+            } else {
+                const cred = await signInAnonymously(auth);
+                currentUser = cred.user;
+            }
+        } catch (err) {
+            console.warn('Firebase init skipped or failed:', err);
+        }
+    }
+
+    // --- 1. 効果音システム (Web Audio API) ---
+    const SoundFX = (() => {
+        let ctx = null;
+        let muted = false;
+
+        function init() {
+            if (!ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) ctx = new AudioCtx();
+            }
+            if (ctx && ctx.state === 'suspended') ctx.resume();
+        }
+
+        function playTone(freq, type, duration, vol = 0.15, delay = 0) {
+            if (muted) return;
+            init();
+            if (!ctx) return;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+            gain.gain.setValueAtTime(vol, ctx.currentTime + delay);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + delay);
+            osc.stop(ctx.currentTime + delay + duration);
+        }
+
+        return {
+            toggleMute() { muted = !muted; return muted; },
+            isMuted() { return muted; },
+            snap() { playTone(620, 'sine', 0.08, 0.18); playTone(930, 'triangle', 0.06, 0.1, 0.02); },
+            rotate() { playTone(440, 'triangle', 0.07, 0.12); },
+            place() { playTone(520, 'sine', 0.09, 0.14); },
+            remove() { playTone(280, 'sine', 0.1, 0.12); },
+            fold() { playTone(360, 'sine', 0.25, 0.1); playTone(540, 'sine', 0.3, 0.08, 0.1); },
+            error() { playTone(200, 'sawtooth', 0.18, 0.12); playTone(165, 'sawtooth', 0.22, 0.12, 0.12); },
+            clear() {
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((n, i) => playTone(n, 'triangle', 0.28, 0.18, i * 0.09));
+            }
+        };
+    })();
+
+    // --- 2. 3Dベクトル＆行列演算ユーティリティ ---
+    const Vec3 = {
+        add: (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }),
+        sub: (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }),
+        scale: (a, s) => ({ x: a.x * s, y: a.y * s, z: a.z * s }),
+        dot: (a, b) => a.x * b.x + a.y * b.y + a.z * b.z,
+        cross: (a, b) => ({
+            x: a.y * b.z - a.z * b.y,
+            y: a.z * b.x - a.x * b.z,
+            z: a.x * b.y - a.y * b.x
+        }),
+        len: (a) => Math.hypot(a.x, a.y, a.z),
+        norm: (a) => {
+            const l = Math.hypot(a.x, a.y, a.z) || 1;
+            return { x: a.x / l, y: a.y / l, z: a.z / l };
+        },
+        // ロドリゲスの回転公式：点pを、軸(origin, dir)周りにangle(ラジアン)回転させる
+        rotateAroundAxis: (p, origin, dir, angle) => {
+            const u = Vec3.norm(dir);
+            const v = Vec3.sub(p, origin);
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const cross = Vec3.cross(u, v);
+            const dot = Vec3.dot(u, v);
+            const rotated = {
+                x: v.x * cos + cross.x * sin + u.x * dot * (1 - cos),
+                y: v.y * cos + cross.y * sin + u.y * dot * (1 - cos),
+                z: v.z * cos + cross.z * sin + u.z * dot * (1 - cos)
+            };
+            return Vec3.add(origin, rotated);
+        }
+    };
+
+    // --- 3. タイル（図形パーツ）定義 ---
+    // 基準辺長 L = 64px とし、すべての辺が L または 1.5*L でピタッと噛み合うように設計
+    const UNIT = 64;
+    const TILE_TYPES = {
+        square: {
+            id: 'square',
+            name: '正方形',
+            shortName: '正方形',
+            color: '#3b82f6',
+            borderColor: '#1d4ed8',
+            rotStep: 45,
+            // 重心(0,0)基準の反時計回り頂点
+            getVertices: () => {
+                const h = UNIT / 2;
+                return [
+                    { x: -h, y: -h },
+                    { x:  h, y: -h },
+                    { x:  h, y:  h },
+                    { x: -h, y:  h }
+                ];
+            }
+        },
+        tri_eq: {
+            id: 'tri_eq',
+            name: '正三角形',
+            shortName: '正三角形',
+            color: '#10b981',
+            borderColor: '#047857',
+            rotStep: 30,
+            getVertices: () => {
+                const R = UNIT / Math.sqrt(3);
+                // 底辺が水平になる向き（上が頂点）
+                return [
+                    { x: 0, y: -R },
+                    { x: -UNIT / 2, y: R / 2 },
+                    { x:  UNIT / 2, y: R / 2 }
+                ];
+            }
+        },
+        rect: {
+            id: 'rect',
+            name: '長方形',
+            shortName: '長方形',
+            color: '#f59e0b',
+            borderColor: '#b45309',
+            rotStep: 45,
+            // 幅 UNIT, 高さ 1.5 * UNIT（正方形の辺とも、長方形同士の長辺とも一致）
+            getVertices: () => {
+                const hw = UNIT / 2;
+                const hh = (UNIT * 1.5) / 2;
+                return [
+                    { x: -hw, y: -hh },
+                    { x:  hw, y: -hh },
+                    { x:  hw, y:  hh },
+                    { x: -hw, y:  hh }
+                ];
+            }
+        },
+        pentagon: {
+            id: 'pentagon',
+            name: '正五角形',
+            shortName: '正五角形',
+            color: '#8b5cf6',
+            borderColor: '#5b21b6',
+            rotStep: 36,
+            getVertices: () => {
+                const R = UNIT / (2 * Math.sin(Math.PI / 5));
+                const pts = [];
+                for (let i = 0; i < 5; i++) {
+                    const ang = -Math.PI / 2 - (i * 2 * Math.PI) / 5;
+                    pts.push({ x: R * Math.cos(ang), y: R * Math.sin(ang) });
+                }
+                return pts;
+            }
+        }
+    };
+
+    // --- 4. お題（立体図形）マスターデータ ---
+    const PROBLEMS = [
+        {
+            id: 'cube',
+            name: '立方体（四角形）',
+            difficulty: '初級',
+            desc: '同じ大きさの正方形を6枚つなげて、サイコロの形になる展開図を作ろう！（11種類のどの形でもOK）',
+            recipe: [{ type: 'square', count: 6 }],
+            // 展開図の隣接面同士を折る角度（度）のルール
+            getFoldAngle: (faceA, faceB, edgeLen) => 90,
+            hintText: '正方形を縦に4つ並べ、その左右に1つずつ正方形をつけると十字型の展開図になります。他にも階段型やT字型など全部で11通りあります！',
+            sampleNet: [
+                { type: 'square', x: 0, y: -1, rot: 0 },
+                { type: 'square', x: 0, y: 0, rot: 0 },
+                { type: 'square', x: 0, y: 1, rot: 0 },
+                { type: 'square', x: 0, y: 2, rot: 0 },
+                { type: 'square', x: -1, y: 0, rot: 0 },
+                { type: 'square', x: 1, y: 0, rot: 0 }
+            ],
+            preview3D: 'cube'
+        },
+        {
+            id: 'tetrahedron',
+            name: '正四面体（三角錐）',
+            difficulty: '初級',
+            desc: '正三角形を4枚組み合わせて、ピラミッドのような正四面体を作ろう！',
+            recipe: [{ type: 'tri_eq', count: 4 }],
+            // 正四面体の二面角の補角: 180 - arccos(1/3) ≈ 109.47122度
+            getFoldAngle: (faceA, faceB, edgeLen) => 180 - (Math.acos(1 / 3) * 180 / Math.PI),
+            hintText: '中央に1つの正三角形を置き、その3つの辺すべてに正三角形をくっつけると大きな三角形の展開図になります。横一列に4つ並べても作れます！',
+            sampleNet: [
+                { type: 'tri_eq', x: 0, y: 0, rot: 0 },
+                { type: 'tri_eq', x: 0, y: 0.577, rot: 180 },
+                { type: 'tri_eq', x: -0.5, y: -0.289, rot: 180 },
+                { type: 'tri_eq', x: 0.5, y: -0.289, rot: 180 }
+            ],
+            preview3D: 'tetra'
+        },
+        {
+            id: 'square_pyramid',
+            name: '四角錐（ピラミッド）',
+            difficulty: '中級',
+            desc: '底面の正方形1枚と、側面の正三角形4枚を組み合わせてピラミッドを作ろう！',
+            recipe: [{ type: 'square', count: 1 }, { type: 'tri_eq', count: 4 }],
+            // 正方形と正三角形の二面角補角: 180 - arccos(1/sqrt(3)) ≈ 125.26439度
+            // 三角形同士が隣り合う場合は二面角補角: 180 - arccos(-1/3) ≈ 70.52878度
+            getFoldAngle: (faceA, faceB, edgeLen) => {
+                if (faceA.type !== faceB.type) {
+                    return 180 - (Math.acos(1 / Math.sqrt(3)) * 180 / Math.PI);
+                }
+                return 180 - (Math.acos(-1 / 3) * 180 / Math.PI);
+            },
+            hintText: '真ん中に正方形を1つ置き、4つの辺にそれぞれ正三角形をくっつけると星型の展開図になります。',
+            sampleNet: [
+                { type: 'square', x: 0, y: 0, rot: 0 },
+                { type: 'tri_eq', x: 0, y: -0.789, rot: 0 },
+                { type: 'tri_eq', x: 0, y: 0.789, rot: 180 },
+                { type: 'tri_eq', x: -0.789, y: 0, rot: -90 },
+                { type: 'tri_eq', x: 0.789, y: 0, rot: 90 }
+            ],
+            preview3D: 'pyramid'
+        },
+        {
+            id: 'triangular_prism',
+            name: '三角柱',
+            difficulty: '中級',
+            desc: '側面の長方形3枚と、上下のふたになる正三角形2枚で三角柱を作ろう！',
+            recipe: [{ type: 'rect', count: 3 }, { type: 'tri_eq', count: 2 }],
+            // 長方形同士は120度折り（内角60度）、長方形と三角形は90度折り
+            getFoldAngle: (faceA, faceB, edgeLen) => {
+                if (faceA.type === 'rect' && faceB.type === 'rect') return 120;
+                return 90;
+            },
+            hintText: '長方形3枚を長い辺同士で横一列に並べ、真ん中の長方形の上と下に正三角形をつけます。',
+            sampleNet: [
+                { type: 'rect', x: -1, y: 0, rot: 0 },
+                { type: 'rect', x: 0, y: 0, rot: 0 },
+                { type: 'rect', x: 1, y: 0, rot: 0 },
+                { type: 'tri_eq', x: 0, y: -1.039, rot: 0 },
+                { type: 'tri_eq', x: 0, y: 1.039, rot: 180 }
+            ],
+            preview3D: 'prism3'
+        },
+        {
+            id: 'cuboid',
+            name: '直方体（四角柱）',
+            difficulty: '中級',
+            desc: '正方形2枚と長方形4枚を使って、箱型の直方体を作ろう！',
+            recipe: [{ type: 'square', count: 2 }, { type: 'rect', count: 4 }],
+            getFoldAngle: (faceA, faceB, edgeLen) => 90,
+            hintText: '長方形4枚を長い辺で横につなげて側面を作り、その上下の短い辺に正方形を1枚ずつつけます。',
+            sampleNet: [
+                { type: 'rect', x: -1, y: 0, rot: 0 },
+                { type: 'rect', x: 0, y: 0, rot: 0 },
+                { type: 'rect', x: 1, y: 0, rot: 0 },
+                { type: 'rect', x: 2, y: 0, rot: 0 },
+                { type: 'square', x: 0, y: -1.25, rot: 0 },
+                { type: 'square', x: 0, y: 1.25, rot: 0 }
+            ],
+            preview3D: 'cuboid'
+        },
+        {
+            id: 'octahedron',
+            name: '正八面体',
+            difficulty: '上級',
+            desc: '正三角形を8枚すべてつなげて、ダイヤモンドのような正八面体を作ろう！',
+            recipe: [{ type: 'tri_eq', count: 8 }],
+            // 正八面体の二面角補角: 180 - arccos(-1/3) ≈ 70.52878度
+            getFoldAngle: (faceA, faceB, edgeLen) => 180 - (Math.acos(-1 / 3) * 180 / Math.PI),
+            hintText: '正三角形を互い違いに6枚横一列につなげ、上下の端に1枚ずつ正三角形をつけると綺麗に閉じます！',
+            sampleNet: [
+                { type: 'tri_eq', x: -1.5, y: 0, rot: 0 },
+                { type: 'tri_eq', x: -1.0, y: -0.289, rot: 180 },
+                { type: 'tri_eq', x: -0.5, y: 0, rot: 0 },
+                { type: 'tri_eq', x: 0.0, y: -0.289, rot: 180 },
+                { type: 'tri_eq', x: 0.5, y: 0, rot: 0 },
+                { type: 'tri_eq', x: 1.0, y: -0.289, rot: 180 },
+                { type: 'tri_eq', x: -1.5, y: 0.577, rot: 180 },
+                { type: 'tri_eq', x: 1.0, y: -0.866, rot: 0 }
+            ],
+            preview3D: 'octa'
+        },
+        {
+            id: 'pentagonal_prism',
+            name: '正五角柱',
+            difficulty: '上級',
+            desc: '正五角形2枚と長方形5枚を組み合わせて、五角柱の箱を作ろう！',
+            recipe: [{ type: 'pentagon', count: 2 }, { type: 'rect', count: 5 }],
+            getFoldAngle: (faceA, faceB, edgeLen) => {
+                if (faceA.type === 'rect' && faceB.type === 'rect') return 72;
+                return 90;
+            },
+            hintText: '長方形5枚を長い辺同士で横につなげ、真ん中の長方形の上下の短い辺に正五角形をくっつけます。',
+            sampleNet: (() => {
+                const R = 1 / (2 * Math.sin(Math.PI / 5));
+                const apothem = R * Math.cos(Math.PI / 5);
+                const dy = 0.75 + apothem;
+                return [
+                    { type: 'rect', x: -2, y: 0, rot: 0 },
+                    { type: 'rect', x: -1, y: 0, rot: 0 },
+                    { type: 'rect', x: 0, y: 0, rot: 0 },
+                    { type: 'rect', x: 1, y: 0, rot: 0 },
+                    { type: 'rect', x: 2, y: 0, rot: 0 },
+                    { type: 'pentagon', x: 0, y: -dy, rot: 180 },
+                    { type: 'pentagon', x: 0, y: dy, rot: 0 }
+                ];
+            })(),
+            preview3D: 'prism5'
+        }
+    ];
+
+    // --- 5. ゲーム状態管理 ---
+    const state = {
+        currentProblem: null,
+        tiles: [],          // { id, type, x, y, rot }
+        selectedTileId: null,
+        draggingTileId: null,
+        dragOffset: { x: 0, y: 0 },
+        snapPreview: null,  // { x, y, rot }
+        mode: 'edit',       // 'edit' | 'fold'
+        foldProgress: 0,    // 0.0 ~ 1.0
+        foldTargetProgress: 1.0,
+        foldTree: null,     // 3D折り畳み階層データ
+        foldResult: null,   // { valid, message }
+        camYaw: 0.5,
+        camPitch: 0.45,
+        isRotatingCam: false,
+        lastMouse: { x: 0, y: 0 },
+        score: 0,
+        streak: 0,
+        clearedCurrent: false,
+        // マルチプレイ用ステート
+        isMultiplayer: false,
+        roomCode: null,
+        playerName: '',
+        roomData: null,
+        unsubRoom: null,
+        unsubChat: null,
+        lastSyncTime: 0
+    };
+
+    let nextTileUid = 1;
+
+    // DOM要素参照
+    const mainCanvas = document.getElementById('main-canvas');
+    const ctx = mainCanvas.getContext('2d');
+    const previewCanvas = document.getElementById('preview-canvas');
+    const pCtx = previewCanvas.getContext('2d');
+
+    // --- 6. 幾何学計算・辺スナップ・3D折り畳みロジック ---
+
+    // タイルのワールド座標での頂点配列を取得
+    function getWorldVertices(tile) {
+        const def = TILE_TYPES[tile.type];
+        const localPts = def.getVertices();
+        const rad = (tile.rot * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        return localPts.map(p => ({
+            x: tile.x + p.x * cos - p.y * sin,
+            y: tile.y + p.x * sin + p.y * cos
+        }));
+    }
+
+    // タイルの全エッジ情報を取得
+    function getWorldEdges(tile) {
+        const verts = getWorldVertices(tile);
+        const edges = [];
+        for (let i = 0; i < verts.length; i++) {
+            const p1 = verts[i];
+            const p2 = verts[(i + 1) % verts.length];
+            const mx = (p1.x + p2.x) / 2;
+            const my = (p1.y + p2.y) / 2;
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy);
+            const angle = Math.atan2(dy, dx);
+            edges.push({ index: i, p1, p2, mx, my, len, angle });
+        }
+        return edges;
+    }
+
+    // 2つのポリゴンが重なりすぎていないかチェック（SAT分離軸定理の簡易版：重心・頂点距離）
+    function isOverlapping(tileA, tileB) {
+        const vertsA = getWorldVertices(tileA);
+        const vertsB = getWorldVertices(tileB);
+        const polys = [vertsA, vertsB];
+        for (let i = 0; i < polys.length; i++) {
+            const poly = polys[i];
+            for (let j = 0; j < poly.length; j++) {
+                const p1 = poly[j];
+                const p2 = poly[(j + 1) % poly.length];
+                const normal = { x: -(p2.y - p1.y), y: p2.x - p1.x };
+                const len = Math.hypot(normal.x, normal.y) || 1;
+                normal.x /= len;
+                normal.y /= len;
+
+                let minA = Infinity, maxA = -Infinity;
+                for (const p of vertsA) {
+                    const proj = p.x * normal.x + p.y * normal.y;
+                    if (proj < minA) minA = proj;
+                    if (proj > maxA) maxA = proj;
+                }
+                let minB = Infinity, maxB = -Infinity;
+                for (const p of vertsB) {
+                    const proj = p.x * normal.x + p.y * normal.y;
+                    if (proj < minB) minB = proj;
+                    if (proj > maxB) maxB = proj;
+                }
+                // 辺同士の接触を許容するため 3px のマージンを設ける
+                if (maxA <= minB + 3 || maxB <= minA + 3) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // ドラッグ中のタイルに対して、他のタイルの辺へのマグネットスナップ候補を計算
+    function computeSnap(movingTile) {
+        const mEdges = getWorldEdges(movingTile);
+        let bestSnap = null;
+        let minDist = 26; // スナップ吸着距離(px)
+
+        for (const other of state.tiles) {
+            if (other.id === movingTile.id) continue;
+            const oEdges = getWorldEdges(other);
+
+            for (const me of mEdges) {
+                for (const oe of oEdges) {
+                    // 辺の長さが一致するか確認
+                    if (Math.abs(me.len - oe.len) > 2.0) continue;
+
+                    // 中点距離
+                    const dist = Math.hypot(me.mx - oe.mx, me.my - oe.my);
+                    if (dist >= minDist) continue;
+
+                    // 向きが逆平行（外側同士が向かい合う）になるように回転補正を計算
+                    // me.angle と oe.angle + PI が一致すべき
+                    let targetAngleDiff = (oe.angle + Math.PI) - me.angle;
+                    // -PI ~ PI に正規化
+                    while (targetAngleDiff > Math.PI) targetAngleDiff -= 2 * Math.PI;
+                    while (targetAngleDiff < -Math.PI) targetAngleDiff += 2 * Math.PI;
+
+                    // 角度差が25度以内なら自動補正してピタッと合わせる
+                    if (Math.abs(targetAngleDiff) < (25 * Math.PI) / 180) {
+                        const newRot = movingTile.rot + (targetAngleDiff * 180) / Math.PI;
+                        const testTile = { ...movingTile, rot: newRot };
+                        const newEdges = getWorldEdges(testTile);
+                        const newMe = newEdges[me.index];
+                        const dx = oe.mx - newMe.mx;
+                        const dy = oe.my - newMe.my;
+                        const candidate = {
+                            x: movingTile.x + dx,
+                            y: movingTile.y + dy,
+                            rot: Math.round(newRot * 100) / 100
+                        };
+
+                        // 他のどのタイルとも重ならないか確認
+                        let overlaps = false;
+                        for (const t of state.tiles) {
+                            if (t.id === movingTile.id) continue;
+                            if (isOverlapping(candidate, t)) {
+                                overlaps = true;
+                                break;
+                            }
+                        }
+
+                        if (!overlaps) {
+                            minDist = dist;
+                            bestSnap = candidate;
+                        }
+                    }
+                }
+            }
+        }
+        return bestSnap;
+    }
+
+    // --- 7. 3D折り畳みシミュレーション＆正誤判定エンジン ---
+    function evaluateAndBuildFoldTree() {
+        const prob = state.currentProblem;
+        const tiles = state.tiles;
+
+        // 1. 枚数・パーツ構成チェック
+        const requiredTotal = prob.recipe.reduce((s, r) => s + r.count, 0);
+        if (tiles.length === 0) {
+            return { valid: false, message: 'タイルが配置されていません。下のパレットから追加しよう！' };
+        }
+
+        const counts = {};
+        for (const t of tiles) counts[t.type] = (counts[t.type] || 0) + 1;
+
+        for (const req of prob.recipe) {
+            const cur = counts[req.type] || 0;
+            const tName = TILE_TYPES[req.type].name;
+            if (cur < req.count) {
+                return { valid: false, message: `${tName}が足りません（あと ${req.count - cur} 枚必要です）` };
+            }
+            if (cur > req.count) {
+                return { valid: false, message: `${tName}が多すぎます（${cur - req.count} 枚減らしてください）` };
+            }
+        }
+        if (tiles.length !== requiredTotal) {
+            return { valid: false, message: 'お題に不要な形のタイルが混ざっています！' };
+        }
+
+        // 2. 重なりチェック
+        for (let i = 0; i < tiles.length; i++) {
+            for (let j = i + 1; j < tiles.length; j++) {
+                if (isOverlapping(tiles[i], tiles[j])) {
+                    return { valid: false, message: 'タイル同士が重なっています！重ならないように並べよう。' };
+                }
+            }
+        }
+
+        // 3. 隣接グラフ構築（辺同士が一致しているペアを抽出）
+        const adj = tiles.map(() => []);
+        const allEdges = tiles.map(t => getWorldEdges(t));
+
+        for (let i = 0; i < tiles.length; i++) {
+            for (let j = i + 1; j < tiles.length; j++) {
+                for (const ei of allEdges[i]) {
+                    for (const ej of allEdges[j]) {
+                        if (Math.abs(ei.len - ej.len) > 2.5) continue;
+                        const distMid = Math.hypot(ei.mx - ej.mx, ei.my - ej.my);
+                        if (distMid < 4.0) {
+                            // 共有辺を発見
+                            adj[i].push({ neighbor: j, edgeSelf: ei, edgeNeighbor: ej });
+                            adj[j].push({ neighbor: i, edgeSelf: ej, edgeNeighbor: ei });
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. 連結性チェック（BFSで全タイルが1つの展開図としてつながっているか）
+        // ルートは最も多くの辺を持つ面（底面候補）を選ぶと見栄えが良い
+        let rootIdx = 0;
+        let maxDeg = -1;
+        adj.forEach((list, idx) => {
+            if (list.length > maxDeg) { maxDeg = list.length; rootIdx = idx; }
+        });
+
+        const visited = new Array(tiles.length).fill(false);
+        const parentInfo = new Array(tiles.length).fill(null);
+        const bfsOrder = [];
+        const queue = [rootIdx];
+        visited[rootIdx] = true;
+
+        while (queue.length > 0) {
+            const u = queue.shift();
+            bfsOrder.push(u);
+            for (const link of adj[u]) {
+                const v = link.neighbor;
+                if (!visited[v]) {
+                    visited[v] = true;
+                    // u のローカル座標系から見たヒンジ辺の2端点（反時計回り順）
+                    const foldAngleDeg = prob.getFoldAngle(tiles[u], tiles[v], link.edgeSelf.len);
+                    parentInfo[v] = {
+                        parent: u,
+                        p1: { x: link.edgeSelf.p1.x, y: link.edgeSelf.p1.y, z: 0 },
+                        p2: { x: link.edgeSelf.p2.x, y: link.edgeSelf.p2.y, z: 0 },
+                        foldAngleRad: (foldAngleDeg * Math.PI) / 180
+                    };
+                    queue.push(v);
+                }
+            }
+        }
+
+        if (bfsOrder.length !== tiles.length) {
+            return {
+                valid: false,
+                message: '離れているタイルがあります！すべてのタイルを辺と辺でつなげよう。',
+                tree: buildTreeData(tiles, bfsOrder, parentInfo)
+            };
+        }
+
+        // 5. 3D折り畳み後の頂点・重心座標を計算し、面が重なって潰れていないか検証
+        const tree = buildTreeData(tiles, bfsOrder, parentInfo);
+        const foldedFaces = computeFolded3DFaces(tree, 1.0);
+
+        // 面同士の重なり（同じ3D位置に2枚の面が重なってしまうミス展開図）を検出
+        for (let i = 0; i < foldedFaces.length; i++) {
+            for (let j = i + 1; j < foldedFaces.length; j++) {
+                const cDist = Vec3.len(Vec3.sub(foldedFaces[i].centroid, foldedFaces[j].centroid));
+                if (cDist < 8.0) {
+                    return {
+                        valid: false,
+                        message: '折り畳むと面同士が同じ場所に重なってしまいます！配置を変えてみよう。',
+                        tree
+                    };
+                }
+            }
+        }
+
+        // 6. 閉じた立体になっているか検証（全エッジが3D空間でペアになっているか）
+        const edgeCounts = new Map();
+        const quantize = (v) => `${Math.round(v.x / 3)},${Math.round(v.y / 3)},${Math.round(v.z / 3)}`;
+
+        for (const face of foldedFaces) {
+            const pts = face.verts3D;
+            for (let k = 0; k < pts.length; k++) {
+                const a = quantize(pts[k]);
+                const b = quantize(pts[(k + 1) % pts.length]);
+                const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+                edgeCounts.set(key, (edgeCounts.get(key) || 0) + 1);
+            }
+        }
+
+        let openEdges = 0;
+        for (const count of edgeCounts.values()) {
+            if (count !== 2) openEdges++;
+        }
+
+        if (openEdges > 0) {
+            return {
+                valid: false,
+                message: '折り畳んだときに隙間が空くか、面が正しく噛み合いません！',
+                tree
+            };
+        }
+
+        return {
+            valid: true,
+            message: `大正解！！完璧な「${prob.name}」が完成しました！`,
+            tree
+        };
+    }
+
+    // 折り畳みツリー構造を構築
+    function buildTreeData(tiles, bfsOrder, parentInfo) {
+        // 全体の重心を原点にオフセットして見やすくする
+        let cx = 0, cy = 0;
+        tiles.forEach(t => { cx += t.x; cy += t.y; });
+        cx /= tiles.length;
+        cy /= tiles.length;
+
+        const nodes = tiles.map((t, idx) => {
+            const verts2D = getWorldVertices(t).map(v => ({ x: v.x - cx, y: v.y - cy, z: 0 }));
+            const pInfo = parentInfo[idx];
+            return {
+                idx,
+                type: t.type,
+                color: TILE_TYPES[t.type].color,
+                borderColor: TILE_TYPES[t.type].borderColor,
+                verts2D,
+                parent: pInfo ? pInfo.parent : -1,
+                hingeP1: pInfo ? { x: pInfo.p1.x - cx, y: pInfo.p1.y - cy, z: 0 } : null,
+                hingeP2: pInfo ? { x: pInfo.p2.x - cx, y: pInfo.p2.y - cy, z: 0 } : null,
+                foldAngleRad: pInfo ? pInfo.foldAngleRad : 0
+            };
+        });
+
+        return { nodes, bfsOrder };
+    }
+
+    // 指定した進行度 t (0.0 ~ 1.0) での各面の3D頂点座標を計算
+    function computeFolded3DFaces(tree, t) {
+        const { nodes, bfsOrder } = tree;
+        // 各ノードの現在の頂点とヒンジ位置を複製
+        const currentVerts = nodes.map(n => n.verts2D.map(v => ({ ...v })));
+        const currentHinges = nodes.map(n => n.parent !== -1 ? {
+            p1: { ...n.hingeP1 },
+            p2: { ...n.hingeP2 }
+        } : null);
+
+        // 親子関係リストを作成
+        const childrenMap = nodes.map(() => []);
+        nodes.forEach(n => {
+            if (n.parent !== -1) childrenMap[n.parent].push(n.idx);
+        });
+
+        // 子孫すべての頂点・ヒンジを回転させるヘルパー
+        function rotateSubtree(nodeIdx, origin, axisDir, angle) {
+            currentVerts[nodeIdx] = currentVerts[nodeIdx].map(v =>
+                Vec3.rotateAroundAxis(v, origin, axisDir, angle)
+            );
+            for (const childIdx of childrenMap[nodeIdx]) {
+                const h = currentHinges[childIdx];
+                h.p1 = Vec3.rotateAroundAxis(h.p1, origin, axisDir, angle);
+                h.p2 = Vec3.rotateAroundAxis(h.p2, origin, axisDir, angle);
+                rotateSubtree(childIdx, origin, axisDir, angle);
+            }
+        }
+
+        // BFS順（親から子へ）にヒンジを折り曲げていく
+        for (const idx of bfsOrder) {
+            const node = nodes[idx];
+            if (node.parent === -1) continue;
+            const h = currentHinges[idx];
+            const axisDir = Vec3.sub(h.p2, h.p1);
+            // 反時計回りエッジ(p1->p2)に対して右手系で上に立ち上がる回転方向
+            const angle = -node.foldAngleRad * t;
+            rotateSubtree(idx, h.p1, axisDir, angle);
+        }
+
+        // 全体の3D中心を求めてカメラ中央にセンタリング
+        let sum = { x: 0, y: 0, z: 0 };
+        let count = 0;
+        currentVerts.forEach(poly => poly.forEach(v => {
+            sum = Vec3.add(sum, v);
+            count++;
+        }));
+        const center = count > 0 ? Vec3.scale(sum, 1 / count) : { x: 0, y: 0, z: 0 };
+
+        return nodes.map((n, idx) => {
+            const centered = currentVerts[idx].map(v => Vec3.sub(v, center));
+            let c = { x: 0, y: 0, z: 0 };
+            centered.forEach(v => c = Vec3.add(c, v));
+            c = Vec3.scale(c, 1 / centered.length);
+
+            // 法線ベクトル（ライティング用）
+            const e1 = Vec3.sub(centered[1], centered[0]);
+            const e2 = Vec3.sub(centered[2], centered[1]);
+            const normal = Vec3.norm(Vec3.cross(e1, e2));
+
+            return {
+                idx,
+                color: n.color,
+                borderColor: n.borderColor,
+                verts3D: centered,
+                centroid: c,
+                normal
+            };
+        });
+    }
+
+    // --- 8. 描画エンジン（2Dエディタ ＆ 3D投影レンダラー） ---
+    function resizeCanvases() {
+        const container = document.getElementById('canvas-container');
+        const dpr = window.devicePixelRatio || 1;
+        mainCanvas.width = container.clientWidth * dpr;
+        mainCanvas.height = container.clientHeight * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const pParent = previewCanvas.parentElement;
+        previewCanvas.width = pParent.clientWidth * dpr;
+        previewCanvas.height = pParent.clientHeight * dpr;
+        pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    // 3D点を2Dスクリーン座標に投影
+    function project3D(p, cx, cy, yaw, pitch, scale = 1.15) {
+        // Y軸回転 (yaw)
+        const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+        const x1 = p.x * cosY - p.z * sinY;
+        const z1 = p.x * sinY + p.z * cosY;
+        // X軸回転 (pitch)
+        const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+        const y2 = p.y * cosP - z1 * sinP;
+        const z2 = p.y * sinP + z1 * cosP;
+
+        const fov = 520;
+        const persp = fov / (fov + z2 + 120);
+        return {
+            x: cx + x1 * scale * persp,
+            y: cy + y2 * scale * persp,
+            z: z2
+        };
+    }
+
+    // メインキャンバスの描画ループ
+    function renderMain() {
+        const w = mainCanvas.clientWidth;
+        const h = mainCanvas.clientHeight;
+        ctx.clearRect(0, 0, w, h);
+
+        if (state.mode === 'edit') {
+            renderEditMode(w, h);
+        } else {
+            renderFoldMode(w, h);
+        }
+    }
+
+    function renderEditMode(w, h) {
+        // 中央のガイドマーク
+        ctx.save();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(w / 2 - 20, h / 2); ctx.lineTo(w / 2 + 20, h / 2);
+        ctx.moveTo(w / 2, h / 2 - 20); ctx.lineTo(w / 2, h / 2 + 20);
+        ctx.stroke();
+        ctx.restore();
+
+        // スナッププレビュー（ゴースト表示）
+        if (state.snapPreview && state.draggingTileId !== null) {
+            const dragTile = state.tiles.find(t => t.id === state.draggingTileId);
+            if (dragTile) {
+                const ghost = { ...dragTile, ...state.snapPreview };
+                const verts = getWorldVertices(ghost);
+                ctx.save();
+                ctx.beginPath();
+                verts.forEach((v, i) => i === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+                ctx.fill();
+                ctx.strokeStyle = '#0284c7';
+                ctx.lineWidth = 2.5;
+                ctx.setLineDash([6, 4]);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // 共有辺（くっついている辺）を検出してハイライト線を描く準備
+        const connectedEdges = [];
+        const allEdges = state.tiles.map(t => getWorldEdges(t));
+        for (let i = 0; i < state.tiles.length; i++) {
+            for (let j = i + 1; j < state.tiles.length; j++) {
+                for (const ei of allEdges[i]) {
+                    for (const ej of allEdges[j]) {
+                        if (Math.abs(ei.len - ej.len) <= 2.5 && Math.hypot(ei.mx - ej.mx, ei.my - ej.my) < 4.0) {
+                            connectedEdges.push(ei);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 各タイルを描画（選択中のタイルを最前面に）
+        const sortedTiles = [...state.tiles].sort((a, b) => {
+            if (a.id === state.selectedTileId) return 1;
+            if (b.id === state.selectedTileId) return -1;
+            return 0;
+        });
+
+        for (const tile of sortedTiles) {
+            const def = TILE_TYPES[tile.type];
+            const verts = getWorldVertices(tile);
+            const isSelected = tile.id === state.selectedTileId;
+
+            ctx.save();
+            // 影
+            ctx.shadowColor = isSelected ? 'rgba(79, 70, 229, 0.35)' : 'rgba(15, 23, 42, 0.12)';
+            ctx.shadowBlur = isSelected ? 14 : 6;
+            ctx.shadowOffsetY = isSelected ? 5 : 3;
+
+            ctx.beginPath();
+            verts.forEach((v, i) => i === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+            ctx.closePath();
+
+            // グラデーション塗り
+            ctx.fillStyle = def.color + 'E6'; // 少し透過させて洗練された質感に
+            ctx.fill();
+
+            ctx.shadowColor = 'transparent';
+            ctx.lineWidth = isSelected ? 3.5 : 2;
+            ctx.strokeStyle = isSelected ? '#1e1b4b' : def.borderColor;
+            ctx.stroke();
+
+            // 選択リングと中心ハンドル
+            if (isSelected) {
+                ctx.beginPath();
+                ctx.arc(tile.x, tile.y, 5, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#1e1b4b';
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // くっついている折り目（ヒンジ）を白の破線で描画
+        ctx.save();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([5, 4]);
+        for (const ce of connectedEdges) {
+            ctx.beginPath();
+            ctx.moveTo(ce.p1.x, ce.p1.y);
+            ctx.lineTo(ce.p2.x, ce.p2.y);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function renderFoldMode(w, h) {
+        // アニメーション補間
+        if (Math.abs(state.foldProgress - state.foldTargetProgress) > 0.002) {
+            state.foldProgress += (state.foldTargetProgress - state.foldProgress) * 0.08;
+            document.getElementById('fold-slider').value = Math.round(state.foldProgress * 100);
+        }
+
+        // 背景に少し暗めのグラデーションを敷いて3Dモデルを際立たせる
+        const grad = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, Math.max(w, h) * 0.7);
+        grad.addColorStop(0, '#f8fafc');
+        grad.addColorStop(1, '#e2e8f0');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        if (!state.foldTree) return;
+
+        const faces = computeFolded3DFaces(state.foldTree, state.foldProgress);
+        const cx = w / 2;
+        const cy = h / 2;
+
+        // 投影座標を計算し、Z深度（画家アルゴリズム）でソート
+        const projectedFaces = faces.map(f => {
+            const pts2D = f.verts3D.map(v => project3D(v, cx, cy, state.camYaw, state.camPitch, 1.35));
+            const avgZ = pts2D.reduce((s, p) => s + p.z, 0) / pts2D.length;
+            return { ...f, pts2D, avgZ };
+        });
+
+        projectedFaces.sort((a, b) => b.avgZ - a.avgZ);
+
+        // 光源方向
+        const lightDir = Vec3.norm({ x: -0.4, y: -0.7, z: -0.6 });
+
+        for (const pf of projectedFaces) {
+            // 法線と光源の内積で明るさを調整
+            const diff = Math.abs(Vec3.dot(pf.normal, lightDir));
+            const alpha = 0.72 + diff * 0.25;
+
+            ctx.save();
+            ctx.beginPath();
+            pf.pts2D.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.closePath();
+
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = pf.color;
+            ctx.fill();
+
+            ctx.globalAlpha = 1.0;
+            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = '#1e293b';
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    // --- 9. お題の3D目標モデルプレビュー描画 ---
+    let previewAngle = 0;
+    function renderTargetPreview() {
+        const w = previewCanvas.clientWidth;
+        const h = previewCanvas.clientHeight;
+        if (w === 0 || h === 0) return;
+
+        pCtx.clearRect(0, 0, w, h);
+        previewAngle += 0.018;
+
+        const prob = state.currentProblem;
+        if (!prob) return;
+
+        const cx = w / 2;
+        const cy = h / 2;
+        const r = Math.min(w, h) * 0.28;
+
+        const model = getTargetWireframeModel(prob.preview3D, r);
+        const projVerts = model.verts.map(v => project3D(v, cx, cy, previewAngle, 0.42, 1.0));
+
+        // 面の半透明塗り（あれば）
+        if (model.faces) {
+            const sortedFaces = model.faces.map(f => {
+                const pts = f.map(idx => projVerts[idx]);
+                const z = pts.reduce((s, p) => s + p.z, 0) / pts.length;
+                return { pts, z };
+            }).sort((a, b) => b.z - a.z);
+
+            for (const sf of sortedFaces) {
+                pCtx.beginPath();
+                sf.pts.forEach((p, i) => i === 0 ? pCtx.moveTo(p.x, p.y) : pCtx.lineTo(p.x, p.y));
+                pCtx.closePath();
+                pCtx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+                pCtx.fill();
+            }
+        }
+
+        // エッジ描画
+        pCtx.strokeStyle = '#38bdf8';
+        pCtx.lineWidth = 2;
+        for (const [i, j] of model.edges) {
+            pCtx.beginPath();
+            pCtx.moveTo(projVerts[i].x, projVerts[i].y);
+            pCtx.lineTo(projVerts[j].x, projVerts[j].y);
+            pCtx.stroke();
+        }
+
+        // 頂点ドット
+        pCtx.fillStyle = '#ffffff';
+        for (const p of projVerts) {
+            pCtx.beginPath();
+            pCtx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+            pCtx.fill();
+        }
+    }
+
+    function getTargetWireframeModel(type, r) {
+        if (type === 'cube') {
+            const s = r * 0.78;
+            const verts = [
+                {x:-s,y:-s,z:-s}, {x:s,y:-s,z:-s}, {x:s,y:s,z:-s}, {x:-s,y:s,z:-s},
+                {x:-s,y:-s,z:s},  {x:s,y:-s,z:s},  {x:s,y:s,z:s},  {x:-s,y:s,z:s}
+            ];
+            const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+            const faces = [[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,3,7,4]];
+            return { verts, edges, faces };
+        }
+        if (type === 'cuboid') {
+            const sx = r * 0.65, sy = r * 1.0, sz = r * 0.65;
+            const verts = [
+                {x:-sx,y:-sy,z:-sz}, {x:sx,y:-sy,z:-sz}, {x:sx,y:sy,z:-sz}, {x:-sx,y:sy,z:-sz},
+                {x:-sx,y:-sy,z:sz},  {x:sx,y:-sy,z:sz},  {x:sx,y:sy,z:sz},  {x:-sx,y:sy,z:sz}
+            ];
+            const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+            const faces = [[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,3,7,4]];
+            return { verts, edges, faces };
+        }
+        if (type === 'tetra') {
+            const s = r * 0.85;
+            const verts = [
+                {x: s, y: s, z: s}, {x: -s, y: -s, z: s},
+                {x: -s, y: s, z: -s}, {x: s, y: -s, z: -s}
+            ];
+            const edges = [[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+            const faces = [[0,1,2],[0,1,3],[0,2,3],[1,2,3]];
+            return { verts, edges, faces };
+        }
+        if (type === 'pyramid') {
+            const s = r * 0.85;
+            const verts = [
+                {x: 0, y: -s, z: 0},
+                {x: -s, y: s*0.65, z: -s}, {x: s, y: s*0.65, z: -s},
+                {x: s, y: s*0.65, z: s},   {x: -s, y: s*0.65, z: s}
+            ];
+            const edges = [[0,1],[0,2],[0,3],[0,4],[1,2],[2,3],[3,4],[4,1]];
+            const faces = [[0,1,2],[0,2,3],[0,3,4],[0,4,1],[1,2,3,4]];
+            return { verts, edges, faces };
+        }
+        if (type === 'prism3') {
+            const R = r * 0.85, h = r * 0.85;
+            const verts = [];
+            for (let k of [-1, 1]) {
+                for (let i = 0; i < 3; i++) {
+                    const a = (i * 2 * Math.PI) / 3 - Math.PI / 2;
+                    verts.push({ x: R * Math.cos(a), y: k * h, z: R * Math.sin(a) });
+                }
+            }
+            const edges = [[0,1],[1,2],[2,0],[3,4],[4,5],[5,3],[0,3],[1,4],[2,5]];
+            const faces = [[0,1,2],[3,4,5],[0,1,4,3],[1,2,5,4],[2,0,3,5]];
+            return { verts, edges, faces };
+        }
+        if (type === 'octa') {
+            const s = r * 1.15;
+            const verts = [
+                {x:0,y:-s,z:0}, {x:0,y:s,z:0},
+                {x:s,y:0,z:0}, {x:-s,y:0,z:0}, {x:0,y:0,z:s}, {x:0,y:0,z:-s}
+            ];
+            const edges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
+            const faces = [[0,2,4],[0,4,3],[0,3,5],[0,5,2],[1,2,4],[1,4,3],[1,3,5],[1,5,2]];
+            return { verts, edges, faces };
+        }
+        // prism5
+        const R = r * 0.85, h = r * 0.8;
+        const verts = [];
+        for (let k of [-1, 1]) {
+            for (let i = 0; i < 5; i++) {
+                const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+                verts.push({ x: R * Math.cos(a), y: k * h, z: R * Math.sin(a) });
+            }
+        }
+        const edges = [];
+        for (let i = 0; i < 5; i++) {
+            edges.push([i, (i + 1) % 5]);
+            edges.push([5 + i, 5 + ((i + 1) % 5)]);
+            edges.push([i, 5 + i]);
+        }
+        return { verts, edges, faces: [[0,1,2,3,4],[5,6,7,8,9]] };
+    }
+
+    // --- 10. UI更新・インタラクション処理 ---
+    function setFeedback(text, type = 'info') {
+        const bar = document.getElementById('feedback-bar');
+        const icon = document.getElementById('feedback-icon');
+        const label = document.getElementById('feedback-text');
+        label.textContent = text;
+
+        bar.className = 'border rounded-2xl px-4 py-2.5 shadow-sm flex items-center justify-between gap-2 transition-all ';
+        if (type === 'success') {
+            bar.className += 'bg-emerald-50 border-emerald-300 text-emerald-900';
+            icon.textContent = '🎉';
+        } else if (type === 'error') {
+            bar.className += 'bg-rose-50 border-rose-300 text-rose-900';
+            icon.textContent = '⚠️';
+        } else {
+            bar.className += 'bg-white border-slate-200 text-slate-700';
+            icon.textContent = '🧩';
+        }
+    }
+
+    function updateTileCountUI() {
+        const badge = document.getElementById('tile-count-badge');
+        if (state.isMultiplayer && state.roomData) {
+            const myId = currentUser?.uid;
+            const isLeader = state.roomData.leaderId === myId;
+            if (isLeader) {
+                const reqTotal = state.currentProblem.recipe.reduce((s, r) => s + r.count, 0);
+                badge.textContent = `盤面: ${state.tiles.length} / 目標 ${reqTotal}枚`;
+            } else {
+                const myHand = (state.roomData.hands && state.roomData.hands[myId]) || [];
+                badge.textContent = `残り手札: ${myHand.length}枚 / 盤面: ${state.tiles.length}枚`;
+            }
+            return;
+        }
+        const reqTotal = state.currentProblem.recipe.reduce((s, r) => s + r.count, 0);
+        badge.textContent = `配置中: ${state.tiles.length} / ${reqTotal}枚`;
+    }
+
+    // パレットボタン生成（ソロ時は無限パレット、マルチプレイ時は自分の手札カードを表示）
+    function buildPalette() {
+        const container = document.getElementById('palette-container');
+        const titleEl = document.getElementById('palette-title');
+        container.innerHTML = '';
+
+        // マルチプレイ時の表示分岐
+        if (state.isMultiplayer && state.roomData && currentUser) {
+            const myId = currentUser.uid;
+            const isLeader = state.roomData.leaderId === myId;
+
+            if (isLeader) {
+                titleEl.textContent = 'リーダーモード（手札なし：メンバーに言葉やチャットで指示を出そう！）';
+                container.innerHTML = `
+                    <div class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 flex items-center gap-2">
+                        <span>👑</span> メンバーにはお題が見えていません！必要な形と枚数を伝えて組み立ててもらおう。
+                    </div>
+                `;
+                return;
+            }
+
+            titleEl.textContent = 'あなたの手札カード（タップで盤面に出す ※不要なダミーも混ざっています！）';
+            const myHand = (state.roomData.hands && state.roomData.hands[myId]) || [];
+            if (myHand.length === 0) {
+                container.innerHTML = `<span class="text-xs font-bold text-slate-400 py-2">手札はすべて盤面に出しました（盤面のタイルを「戻す/消す」で手札に戻せます）</span>`;
+                return;
+            }
+
+            myHand.forEach((tileType, handIdx) => {
+                const def = TILE_TYPES[tileType];
+                if (!def) return;
+                const btn = document.createElement('button');
+                btn.className = 'tile-btn flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50/60 hover:bg-indigo-100 border-2 border-indigo-200 shrink-0 cursor-pointer shadow-xs';
+                const verts = def.getVertices();
+                const scale = 0.24;
+                const ptsStr = verts.map(v => `${14 + v.x * scale},${14 + v.y * scale}`).join(' ');
+                btn.innerHTML = `
+                    <svg width="26" height="26" viewBox="0 0 28 28">
+                        <polygon points="${ptsStr}" fill="${def.color}" stroke="${def.borderColor}" stroke-width="2" />
+                    </svg>
+                    <span class="text-xs font-extrabold text-slate-800">${def.shortName}</span>
+                `;
+                btn.addEventListener('click', () => playCardFromHand(handIdx, tileType));
+                container.appendChild(btn);
+            });
+            return;
+        }
+
+        // ソロプレイ時の通常パレット
+        titleEl.textContent = 'タイルを追加（クリックで配置）';
+        Object.values(TILE_TYPES).forEach(def => {
+            const btn = document.createElement('button');
+            btn.className = 'tile-btn flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 shrink-0 cursor-pointer';
+            
+            // ミニSVGアイコンを描画
+            const verts = def.getVertices();
+            const scale = 0.24;
+            const ptsStr = verts.map(v => `${14 + v.x * scale},${14 + v.y * scale}`).join(' ');
+            btn.innerHTML = `
+                <svg width="28" height="28" viewBox="0 0 28 28">
+                    <polygon points="${ptsStr}" fill="${def.color}" stroke="${def.borderColor}" stroke-width="2" />
+                </svg>
+                <span class="text-xs font-extrabold text-slate-700">+ ${def.shortName}</span>
+            `;
+            btn.addEventListener('click', () => addTileToWorkspace(def.id));
+            container.appendChild(btn);
+        });
+    }
+
+    function addTileToWorkspace(type) {
+        if (state.mode !== 'edit') switchToEditMode();
+        const w = mainCanvas.clientWidth;
+        const h = mainCanvas.clientHeight;
+        // 既存タイルと完全に重ならないよう少しずらして中央付近に配置
+        const offset = (state.tiles.length % 5) * 14 - 28;
+        const newTile = {
+            id: nextTileUid++,
+            type,
+            x: w / 2 + offset,
+            y: h / 2 + offset,
+            rot: 0
+        };
+        state.tiles.push(newTile);
+        state.selectedTileId = newTile.id;
+        SoundFX.place();
+        updateTileCountUI();
+    }
+
+    // マルチプレイ：自分の手札から盤面へカードを出す
+    async function playCardFromHand(handIdx, type) {
+        if (!state.isMultiplayer || !state.roomData || !currentUser) return;
+        if (state.mode !== 'edit') return;
+
+        const myId = currentUser.uid;
+        if (state.roomData.leaderId === myId) return;
+
+        const myHand = [...((state.roomData.hands && state.roomData.hands[myId]) || [])];
+        if (handIdx < 0 || handIdx >= myHand.length) return;
+        myHand.splice(handIdx, 1);
+
+        const w = mainCanvas.clientWidth || 500;
+        const h = mainCanvas.clientHeight || 380;
+        const offset = (state.tiles.length % 5) * 16 - 32;
+        const newTile = {
+            id: Date.now() + Math.floor(Math.random() * 1000),
+            type,
+            x: Math.round(w / 2 + offset),
+            y: Math.round(h / 2 + offset),
+            rot: 0,
+            ownerId: myId
+        };
+
+        const updatedTiles = [...state.tiles, newTile];
+        state.tiles = updatedTiles;
+        state.selectedTileId = newTile.id;
+        SoundFX.place();
+
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+        await updateDoc(roomRef, {
+            tiles: updatedTiles,
+            [`hands.${myId}`]: myHand
+        });
+    }
+
+    function loadProblem(problemId = 'random') {
+        let chosen;
+        if (problemId === 'random') {
+            const candidates = PROBLEMS.filter(p => !state.currentProblem || p.id !== state.currentProblem.id);
+            chosen = candidates[Math.floor(Math.random() * candidates.length)];
+        } else {
+            chosen = PROBLEMS.find(p => p.id === problemId) || PROBLEMS[0];
+        }
+
+        // マルチプレイ中でホストが問題を変えた場合はFirestoreで新ラウンド配布
+        if (state.isMultiplayer && state.roomData && currentUser) {
+            if (state.roomData.hostId === currentUser.uid) {
+                startNewMultiplayerRound(chosen.id);
+            }
+            return;
+        }
+
+        state.currentProblem = chosen;
+        state.tiles = [];
+        state.selectedTileId = null;
+        state.clearedCurrent = false;
+        switchToEditMode();
+        updateProblemDisplayUI(chosen, true);
+        setFeedback(`お題「${chosen.name}」の展開図を作ろう！`, 'info');
+        updateTileCountUI();
+        buildPalette();
+    }
+
+    // お題カードの表示切り替え（canSeeTarget=false の場合はメンバー用のシークレット表示にする）
+    function updateProblemDisplayUI(prob, canSeeTarget) {
+        const diffEl = document.getElementById('target-difficulty');
+        const subEl = document.getElementById('target-subtitle');
+        const nameEl = document.getElementById('target-name');
+        const descEl = document.getElementById('target-desc');
+        const recipeEl = document.getElementById('target-recipe');
+        const secretMask = document.getElementById('secret-preview-mask');
+
+        recipeEl.innerHTML = '';
+
+        if (canSeeTarget) {
+            secretMask.classList.add('hidden');
+            diffEl.textContent = prob.difficulty;
+            subEl.textContent = state.isMultiplayer ? '👑 あなただけに見えるお題' : 'お題の立体';
+            nameEl.textContent = prob.name;
+            descEl.textContent = prob.desc;
+
+            prob.recipe.forEach(r => {
+                const def = TILE_TYPES[r.type];
+                const span = document.createElement('span');
+                span.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-100 text-slate-700 border border-slate-200';
+                span.innerHTML = `<span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:${def.color}"></span>${def.shortName} × ${r.count}`;
+                recipeEl.appendChild(span);
+            });
+        } else {
+            secretMask.classList.remove('hidden');
+            diffEl.textContent = '協力ミッション';
+            subEl.textContent = 'メンバー視点';
+            nameEl.textContent = '？？？';
+            descEl.textContent = 'リーダーだけがお題の立体を知っています！必要なタイルを聞いて協力して並べよう（手札にはダミーも含まれます）。';
+            const badge = document.createElement('span');
+            badge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200';
+            badge.textContent = '🤫 お題シークレット中';
+            recipeEl.appendChild(badge);
+        }
+    }
+
+    function switchToEditMode() {
+        state.mode = 'edit';
+        document.getElementById('tile-controls').classList.remove('hidden');
+        document.getElementById('fold-overlay').classList.add('hidden');
+        document.getElementById('next-problem-btn').classList.add('hidden');
+        document.getElementById('assemble-btn').disabled = false;
+        document.getElementById('assemble-btn').classList.remove('opacity-50');
+    }
+
+    async function startFoldSimulation(fromRemote = false) {
+        const result = evaluateAndBuildFoldTree();
+        state.foldResult = result;
+
+        // マルチプレイでローカルからボタンを押した場合は全員に状態を同期
+        if (state.isMultiplayer && !fromRemote && state.roomCode) {
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+            const nextScore = (result.valid && !state.clearedCurrent) ? (state.roomData.score || 0) + 1 : (state.roomData.score || 0);
+            const nextStreak = result.valid ? (!state.clearedCurrent ? (state.roomData.streak || 0) + 1 : (state.roomData.streak || 0)) : 0;
+            await updateDoc(roomRef, {
+                mode: 'fold',
+                score: nextScore,
+                streak: nextStreak,
+                lastResultValid: result.valid,
+                lastResultMsg: result.message
+            });
+            return;
+        }
+
+        if (!result.tree) {
+            SoundFX.error();
+            setFeedback(result.message, 'error');
+            return;
+        }
+
+        state.mode = 'fold';
+        state.foldTree = result.tree;
+        state.foldProgress = 0;
+        state.foldTargetProgress = 1.0;
+
+        document.getElementById('tile-controls').classList.add('hidden');
+        document.getElementById('fold-overlay').classList.remove('hidden');
+        document.getElementById('assemble-btn').disabled = true;
+        document.getElementById('assemble-btn').classList.add('opacity-50');
+
+        if (result.valid) {
+            SoundFX.clear();
+            setFeedback(result.message, 'success');
+            // マルチプレイ時はホストのみ「次の問題へ」を表示
+            const canNext = !state.isMultiplayer || (state.roomData && state.roomData.hostId === currentUser?.uid);
+            if (canNext) {
+                document.getElementById('next-problem-btn').classList.remove('hidden');
+            }
+            if (!state.clearedCurrent) {
+                state.clearedCurrent = true;
+                if (!state.isMultiplayer) {
+                    state.score += 1;
+                    state.streak += 1;
+                    document.getElementById('score-val').textContent = state.score;
+                    document.getElementById('streak-val').textContent = state.streak;
+                }
+            }
+        } else {
+            SoundFX.fold();
+            setFeedback(result.message, 'error');
+            document.getElementById('next-problem-btn').classList.add('hidden');
+        }
+    }
+
+    // Give Up（ギブアップ）モーダル描画
+    function showGiveUpModal() {
+        const prob = state.currentProblem;
+        document.getElementById('giveup-title').textContent = `Give Up - 「${prob.name}」の正解例`;
+        document.getElementById('giveup-body').textContent = prob.hintText;
+
+        const gCanvas = document.getElementById('giveup-canvas');
+        const gCtx = gCanvas.getContext('2d');
+        gCtx.clearRect(0, 0, gCanvas.width, gCanvas.height);
+
+        const scale = 34;
+        const cx = gCanvas.width / 2;
+        const cy = gCanvas.height / 2;
+
+        prob.sampleNet.forEach(item => {
+            const tempTile = {
+                type: item.type,
+                x: cx + item.x * scale,
+                y: cy + item.y * scale,
+                rot: item.rot
+            };
+            const def = TILE_TYPES[item.type];
+            const localPts = def.getVertices();
+            const rad = (tempTile.rot * Math.PI) / 180;
+            const ratio = scale / UNIT;
+
+            gCtx.beginPath();
+            localPts.forEach((p, idx) => {
+                const rx = (p.x * Math.cos(rad) - p.y * Math.sin(rad)) * ratio + tempTile.x;
+                const ry = (p.x * Math.sin(rad) + p.y * Math.cos(rad)) * ratio + tempTile.y;
+                idx === 0 ? gCtx.moveTo(rx, ry) : gCtx.lineTo(rx, ry);
+            });
+            gCtx.closePath();
+            gCtx.fillStyle = def.color + 'CC';
+            gCtx.fill();
+            gCtx.strokeStyle = '#ffffff';
+            gCtx.lineWidth = 1.5;
+            gCtx.stroke();
+        });
+
+        document.getElementById('giveup-modal').classList.remove('hidden');
+    }
+
+    async function applySampleNetToBoard() {
+        const prob = state.currentProblem;
+        const w = mainCanvas.clientWidth;
+        const h = mainCanvas.clientHeight;
+        const sampleTiles = prob.sampleNet.map(item => ({
+            id: nextTileUid++,
+            type: item.type,
+            x: Math.round(w / 2 + item.x * UNIT),
+            y: Math.round(h / 2 + item.y * UNIT),
+            rot: item.rot
+        }));
+
+        if (state.isMultiplayer && state.roomCode) {
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+            await updateDoc(roomRef, {
+                tiles: sampleTiles,
+                mode: 'edit'
+            });
+        } else {
+            state.tiles = sampleTiles;
+            state.selectedTileId = state.tiles[0]?.id || null;
+            switchToEditMode();
+            updateTileCountUI();
+        }
+
+        SoundFX.snap();
+        setFeedback('ギブアップ：正解の展開図を配置しました！「組み立てる！」で確認しよう。', 'info');
+        document.getElementById('giveup-modal').classList.add('hidden');
+    }
+
+    // --- 10.5 マルチプレイ（ルーム作成・合流・リーダー指名・ランダム手札配布） ---
+
+    function generateRoomCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
+        return code;
+    }
+
+    // 正解タイル＋ダミータイルをランダムにメンバーへ均等分配する
+    function dealCardsToMembers(problem, playerIds, leaderId) {
+        const members = playerIds.filter(id => id !== leaderId);
+        const hands = {};
+        playerIds.forEach(id => { hands[id] = []; });
+
+        if (members.length === 0) return hands;
+
+        // 1. 正解に必要なタイルをすべてプールに入れる
+        const pool = [];
+        problem.recipe.forEach(r => {
+            for (let i = 0; i < r.count; i++) pool.push(r.type);
+        });
+
+        // 2. 不要なダミータイルを追加（正解枚数の約50%〜70%、最低3枚）
+        const allTypes = Object.keys(TILE_TYPES);
+        const dummyCount = Math.max(3, Math.ceil(pool.length * 0.6));
+        for (let i = 0; i < dummyCount; i++) {
+            const randType = allTypes[Math.floor(Math.random() * allTypes.length)];
+            pool.push(randType);
+        }
+
+        // 3. シャッフルしてメンバーに配る
+        for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+        }
+        pool.forEach((tileType, idx) => {
+            const targetMember = members[idx % members.length];
+            hands[targetMember].push(tileType);
+        });
+
+        return hands;
+    }
+
+    async function createMultiplayerRoom() {
+        const errEl = document.getElementById('multi-error-msg');
+        errEl.classList.add('hidden');
+
+        if (!db || !currentUser) {
+            errEl.textContent = 'オンライン接続の準備中です。数秒後にもう一度お試しください。';
+            errEl.classList.remove('hidden');
+            return;
+        }
+
+        const rawName = document.getElementById('player-name-input').value.trim();
+        const playerName = rawName || 'ホスト';
+        state.playerName = playerName;
+
+        const code = generateRoomCode();
+        const myId = currentUser.uid;
+        const firstProb = PROBLEMS[0];
+
+        const initialPlayers = {
+            [myId]: { uid: myId, name: playerName, joinedAt: Date.now() }
+        };
+
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+        await setDoc(roomRef, {
+            code,
+            hostId: myId,
+            leaderId: myId, // 初期状態ではホストがリーダー（後から他メンバーへ変更可能）
+            problemId: firstProb.id,
+            mode: 'edit',
+            tiles: [],
+            players: initialPlayers,
+            hands: { [myId]: [] },
+            score: 0,
+            streak: 0,
+            roundId: 1,
+            createdAt: Date.now()
+        });
+
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', code, 'messages'), {
+            sender: 'システム',
+            text: `${playerName} がルーム(${code})を作成しました！仲間を招待しよう。`,
+            createdAt: Date.now()
+        });
+
+        enterMultiplayerRoom(code);
+        document.getElementById('multi-modal').classList.add('hidden');
+    }
+
+    async function joinMultiplayerRoom() {
+        const errEl = document.getElementById('multi-error-msg');
+        errEl.classList.add('hidden');
+
+        if (!db || !currentUser) {
+            errEl.textContent = 'オンライン接続の準備中です。数秒後にもう一度お試しください。';
+            errEl.classList.remove('hidden');
+            return;
+        }
+
+        const code = document.getElementById('join-code-input').value.trim().toUpperCase();
+        if (code.length < 4) {
+            errEl.textContent = 'ルームコードを入力してください。';
+            errEl.classList.remove('hidden');
+            return;
+        }
+
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+        const snap = await getDoc(roomRef);
+        if (!snap.exists()) {
+            errEl.textContent = 'そのルームコードの部屋が見つかりませんでした。';
+            errEl.classList.remove('hidden');
+            return;
+        }
+
+        const rawName = document.getElementById('player-name-input').value.trim();
+        const playerName = rawName || `プレイヤー${Math.floor(Math.random() * 90 + 10)}`;
+        state.playerName = playerName;
+        const myId = currentUser.uid;
+        const data = snap.data();
+
+        // 参加者登録＆現在の問題の手札を新規メンバーにも再配布
+        const updatedPlayers = {
+            ...(data.players || {}),
+            [myId]: { uid: myId, name: playerName, joinedAt: Date.now() }
+        };
+        const prob = PROBLEMS.find(p => p.id === data.problemId) || PROBLEMS[0];
+        const newHands = dealCardsToMembers(prob, Object.keys(updatedPlayers), data.leaderId);
+
+        await updateDoc(roomRef, {
+            players: updatedPlayers,
+            hands: newHands
+        });
+
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', code, 'messages'), {
+            sender: 'システム',
+            text: `${playerName} が合流しました！手札が再配布されました。`,
+            createdAt: Date.now()
+        });
+
+        enterMultiplayerRoom(code);
+        document.getElementById('multi-modal').classList.add('hidden');
+    }
+
+    function enterMultiplayerRoom(code) {
+        if (state.unsubRoom) state.unsubRoom();
+        if (state.unsubChat) state.unsubChat();
+
+        state.isMultiplayer = true;
+        state.roomCode = code;
+
+        document.getElementById('mode-badge-text').textContent = `マルチ中 (${code})`;
+        document.getElementById('multiplayer-panel').classList.remove('hidden');
+        document.getElementById('solo-guide-panel').classList.add('hidden');
+        document.getElementById('room-code-display').textContent = code;
+
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+        let prevRoundId = null;
+        let prevMode = null;
+
+        state.unsubRoom = onSnapshot(roomRef, (docSnap) => {
+            if (!docSnap.exists()) {
+                leaveMultiplayerRoom();
+                setFeedback('ルームが解散されました。ソロモードに戻ります。', 'info');
+                return;
+            }
+
+            const data = docSnap.data();
+            state.roomData = data;
+            const myId = currentUser.uid;
+            const isHost = data.hostId === myId;
+            const isLeader = data.leaderId === myId;
+
+            // お題データ同期
+            const prob = PROBLEMS.find(p => p.id === data.problemId) || PROBLEMS[0];
+            state.currentProblem = prob;
+
+            // ラウンド切り替わり検知
+            if (prevRoundId !== data.roundId) {
+                prevRoundId = data.roundId;
+                state.clearedCurrent = false;
+                state.selectedTileId = null;
+            }
+
+            // スコア同期
+            state.score = data.score || 0;
+            state.streak = data.streak || 0;
+            document.getElementById('score-val').textContent = state.score;
+            document.getElementById('streak-val').textContent = state.streak;
+
+            // ホスト専用UI制御
+            document.getElementById('problem-select').classList.toggle('hidden', !isHost);
+            document.getElementById('skip-btn').classList.toggle('hidden', !isHost);
+            document.getElementById('giveup-btn').classList.toggle('hidden', !isLeader && !isHost);
+            document.getElementById('host-leader-hint').classList.toggle('hidden', !isHost);
+            document.getElementById('leader-spectate-badge').classList.toggle('hidden', !isLeader);
+
+            // お題の表示切り替え（リーダーにだけお題を見せる）
+            updateProblemDisplayUI(prob, isLeader);
+
+            // ドラッグ中でなければ盤面タイルを同期
+            if (state.draggingTileId === null) {
+                state.tiles = data.tiles || [];
+            }
+
+            // モード同期（編集 <-> 3D折り畳み）
+            if (data.mode === 'fold' && prevMode !== 'fold') {
+                startFoldSimulation(true);
+            } else if (data.mode === 'edit' && prevMode !== 'edit') {
+                switchToEditMode();
+                setFeedback(isLeader ? 'あなたはリーダーです！メンバーに指示を出そう' : 'お題はヒミツ！リーダーの指示でタイルを出そう', 'info');
+            }
+            prevMode = data.mode;
+
+            renderPlayerList(data);
+            buildPalette();
+            updateTileCountUI();
+        }, (err) => {
+            console.error('Room snapshot error:', err);
+        });
+
+        // チャットメッセージ同期
+        const chatCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms', code, 'messages');
+        state.unsubChat = onSnapshot(chatCol, (snap) => {
+            const msgs = [];
+            snap.forEach(d => msgs.push(d.data()));
+            msgs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+            const recent = msgs.slice(-30);
+
+            const box = document.getElementById('chat-messages');
+            box.innerHTML = '';
+            recent.forEach(m => {
+                const div = document.createElement('div');
+                if (m.sender === 'システム') {
+                    div.className = 'text-[10px] text-indigo-600 font-bold bg-indigo-50/80 px-1.5 py-0.5 rounded';
+                    div.textContent = m.text;
+                } else {
+                    div.className = 'leading-snug';
+                    div.innerHTML = `<span class="font-extrabold text-slate-700">${escapeHtml(m.sender)}:</span> <span class="text-slate-600">${escapeHtml(m.text)}</span>`;
+                }
+                box.appendChild(div);
+            });
+            box.scrollTop = box.scrollHeight;
+        }, (err) => {
+            console.error('Chat snapshot error:', err);
+        });
+    }
+
+    function renderPlayerList(data) {
+        const listEl = document.getElementById('player-list');
+        listEl.innerHTML = '';
+        const myId = currentUser.uid;
+        const isHost = data.hostId === myId;
+        const players = Object.values(data.players || {}).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+
+        players.forEach(p => {
+            const isLeader = data.leaderId === p.uid;
+            const isPlayerHost = data.hostId === p.uid;
+            const handCount = (data.hands && data.hands[p.uid]) ? data.hands[p.uid].length : 0;
+
+            const row = document.createElement('div');
+            row.className = `flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                isLeader ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-700'
+            } ${isHost ? 'cursor-pointer hover:border-indigo-400' : ''}`;
+
+            row.innerHTML = `
+                <div class="flex items-center gap-1.5 truncate">
+                    <span>${isLeader ? '👑' : '🧩'}</span>
+                    <span class="truncate">${escapeHtml(p.name)}${p.uid === myId ? ' (自分)' : ''}</span>
+                    ${isPlayerHost ? '<span class="text-[9px] px-1.5 py-0.2 bg-slate-200 text-slate-600 rounded">主</span>' : ''}
+                </div>
+                <span class="text-[10px] shrink-0 ${isLeader ? 'text-amber-700 font-extrabold' : 'text-slate-400'}">
+                    ${isLeader ? 'リーダー' : `手札 ${handCount}枚`}
+                </span>
+            `;
+
+            if (isHost && !isLeader) {
+                row.title = 'クリックしてこの人をリーダーに指名';
+                row.addEventListener('click', () => assignNewLeader(p.uid, p.name));
+            }
+            listEl.appendChild(row);
+        });
+    }
+
+    async function assignNewLeader(newLeaderId, newLeaderName) {
+        if (!state.isMultiplayer || !state.roomData || !currentUser) return;
+        if (state.roomData.hostId !== currentUser.uid) return;
+
+        const prob = state.currentProblem;
+        const playerIds = Object.keys(state.roomData.players || {});
+        const newHands = dealCardsToMembers(prob, playerIds, newLeaderId);
+
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+        await updateDoc(roomRef, {
+            leaderId: newLeaderId,
+            tiles: [],
+            mode: 'edit',
+            hands: newHands,
+            roundId: (state.roomData.roundId || 1) + 1
+        });
+
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), {
+            sender: 'システム',
+            text: `👑 ${newLeaderName} が新しいリーダーに指名されました！手札が配られました。`,
+            createdAt: Date.now()
+        });
+    }
+
+    async function startNewMultiplayerRound(problemId) {
+        if (!state.isMultiplayer || !state.roomData || !currentUser) return;
+        const prob = PROBLEMS.find(p => p.id === problemId) || PROBLEMS[0];
+        const playerIds = Object.keys(state.roomData.players || {});
+        const newHands = dealCardsToMembers(prob, playerIds, state.roomData.leaderId);
+
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+        await updateDoc(roomRef, {
+            problemId: prob.id,
+            tiles: [],
+            mode: 'edit',
+            hands: newHands,
+            roundId: (state.roomData.roundId || 1) + 1
+        });
+
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), {
+            sender: 'システム',
+            text: `🔄 新しいお題に切り替わりました！リーダーの指示を待とう。`,
+            createdAt: Date.now()
+        });
+    }
+
+    function leaveMultiplayerRoom() {
+        if (state.unsubRoom) { state.unsubRoom(); state.unsubRoom = null; }
+        if (state.unsubChat) { state.unsubChat(); state.unsubChat = null; }
+        state.isMultiplayer = false;
+        state.roomCode = null;
+        state.roomData = null;
+
+        document.getElementById('mode-badge-text').textContent = 'マルチプレイ';
+        document.getElementById('multiplayer-panel').classList.add('hidden');
+        document.getElementById('solo-guide-panel').classList.remove('hidden');
+        document.getElementById('problem-select').classList.remove('hidden');
+        document.getElementById('skip-btn').classList.remove('hidden');
+        document.getElementById('giveup-btn').classList.remove('hidden');
+        document.getElementById('leader-spectate-badge').classList.add('hidden');
+
+        loadProblem('cube');
+    }
+
+    async function syncTilesToFirestore(force = false) {
+        if (!state.isMultiplayer || !state.roomCode || !db) return;
+        const now = Date.now();
+        if (!force && now - state.lastSyncTime < 90) return;
+        state.lastSyncTime = now;
+
+        const cleanTiles = state.tiles.map(t => ({
+            id: t.id,
+            type: t.type,
+            x: Math.round(t.x),
+            y: Math.round(t.y),
+            rot: t.rot,
+            ownerId: t.ownerId || null
+        }));
+
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+        await updateDoc(roomRef, { tiles: cleanTiles });
+    }
+
+    function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, s => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[s]));
+    }
+
+    // --- 11. マウス＆タッチイベント処理 ---
+    function pointInPolygon(pt, vs) {
+        let inside = false;
+        for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+            const xi = vs[i].x, yi = vs[i].y;
+            const xj = vs[j].x, yj = vs[j].y;
+            const intersect = ((yi > pt.y) !== (yj > pt.y)) &&
+                (pt.x < (xj - xi) * (pt.y - yi) / (yj - yi + 1e-9) + xi);
+            if (intersect) inside = !inside;
+        }
+        return inside;
+    }
+
+    function getCanvasPos(e) {
+        const rect = mainCanvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+
+    function onPointerDown(e) {
+        if (e.button !== undefined && e.button !== 0) return;
+        const pos = getCanvasPos(e);
+
+        if (state.mode === 'fold') {
+            state.isRotatingCam = true;
+            state.lastMouse = pos;
+            return;
+        }
+
+        // 上にあるタイルからヒットテスト
+        for (let i = state.tiles.length - 1; i >= 0; i--) {
+            const t = state.tiles[i];
+            if (pointInPolygon(pos, getWorldVertices(t))) {
+                state.selectedTileId = t.id;
+                state.draggingTileId = t.id;
+                state.dragOffset = { x: pos.x - t.x, y: pos.y - t.y };
+                // 選択タイルを配列末尾（最前面）へ移動
+                state.tiles.splice(i, 1);
+                state.tiles.push(t);
+                return;
+            }
+        }
+        state.selectedTileId = null;
+    }
+
+    function onPointerMove(e) {
+        const pos = getCanvasPos(e);
+
+        if (state.mode === 'fold' && state.isRotatingCam) {
+            const dx = pos.x - state.lastMouse.x;
+            const dy = pos.y - state.lastMouse.y;
+            state.camYaw += dx * 0.012;
+            state.camPitch = Math.max(-1.4, Math.min(1.4, state.camPitch + dy * 0.012));
+            state.lastMouse = pos;
+            return;
+        }
+
+        if (state.mode === 'edit' && state.draggingTileId !== null) {
+            if (e.cancelable) e.preventDefault();
+            const tile = state.tiles.find(t => t.id === state.draggingTileId);
+            if (!tile) return;
+
+            const margin = 24;
+            const w = mainCanvas.clientWidth;
+            const h = mainCanvas.clientHeight;
+            tile.x = Math.max(margin, Math.min(w - margin, pos.x - state.dragOffset.x));
+            tile.y = Math.max(margin, Math.min(h - margin, pos.y - state.dragOffset.y));
+
+            state.snapPreview = computeSnap(tile);
+            if (state.isMultiplayer) syncTilesToFirestore(false);
+        }
+    }
+
+    function onPointerUp() {
+        state.isRotatingCam = false;
+        if (state.draggingTileId !== null) {
+            const tile = state.tiles.find(t => t.id === state.draggingTileId);
+            if (tile && state.snapPreview) {
+                tile.x = state.snapPreview.x;
+                tile.y = state.snapPreview.y;
+                tile.rot = state.snapPreview.rot;
+                SoundFX.snap();
+            }
+            state.draggingTileId = null;
+            state.snapPreview = null;
+            if (state.isMultiplayer) syncTilesToFirestore(true);
+        }
+    }
+
+    function rotateSelectedTile(dir = 1) {
+        if (state.mode !== 'edit' || state.selectedTileId === null) return;
+        const tile = state.tiles.find(t => t.id === state.selectedTileId);
+        if (!tile) return;
+        const step = TILE_TYPES[tile.type].rotStep;
+        tile.rot = (tile.rot + dir * step + 360) % 360;
+        SoundFX.rotate();
+        if (state.isMultiplayer) syncTilesToFirestore(true);
+    }
+
+    async function deleteSelectedTile() {
+        if (state.mode !== 'edit' || state.selectedTileId === null) return;
+        const idx = state.tiles.findIndex(t => t.id === state.selectedTileId);
+        if (idx !== -1) {
+            const removed = state.tiles[idx];
+            state.tiles.splice(idx, 1);
+            state.selectedTileId = state.tiles[state.tiles.length - 1]?.id || null;
+            SoundFX.remove();
+            updateTileCountUI();
+
+            // マルチプレイ時は自分の手札（または元の持ち主の手札）に戻す
+            if (state.isMultiplayer && state.roomCode && state.roomData) {
+                const targetUid = removed.ownerId || currentUser?.uid;
+                const isTargetLeader = state.roomData.leaderId === targetUid;
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+                if (targetUid && !isTargetLeader && state.roomData.hands && state.roomData.hands[targetUid]) {
+                    const updatedHand = [...state.roomData.hands[targetUid], removed.type];
+                    await updateDoc(roomRef, {
+                        tiles: state.tiles,
+                        [`hands.${targetUid}`]: updatedHand
+                    });
+                } else {
+                    await syncTilesToFirestore(true);
+                }
+            }
+        }
+    }
+
+    // --- 12. 初期化＆イベント登録 ---
+    async function init() {
+        await initFirebase();
+
+        // セレクトボックスにお題を追加
+        const select = document.getElementById('problem-select');
+        PROBLEMS.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = `${p.name} (${p.difficulty})`;
+            select.appendChild(opt);
+        });
+        select.addEventListener('change', (e) => loadProblem(e.target.value));
+
+        buildPalette();
+        resizeCanvases();
+        window.addEventListener('resize', resizeCanvases);
+
+        // ポインター操作
+        mainCanvas.addEventListener('mousedown', onPointerDown);
+        window.addEventListener('mousemove', onPointerMove);
+        window.addEventListener('mouseup', onPointerUp);
+
+        mainCanvas.addEventListener('touchstart', onPointerDown, { passive: false });
+        window.addEventListener('touchmove', onPointerMove, { passive: false });
+        window.addEventListener('touchend', onPointerUp);
+
+        // ダブルクリックで回転
+        mainCanvas.addEventListener('dblclick', () => rotateSelectedTile(1));
+
+        // ボタン類
+        document.getElementById('rotate-left-btn').addEventListener('click', () => rotateSelectedTile(-1));
+        document.getElementById('rotate-right-btn').addEventListener('click', () => rotateSelectedTile(1));
+        document.getElementById('delete-tile-btn').addEventListener('click', deleteSelectedTile);
+        document.getElementById('clear-all-btn').addEventListener('click', async () => {
+            if (state.isMultiplayer && state.roomData && state.roomCode) {
+                // マルチプレイ時は現在の問題で手札ごとリセット
+                const prob = state.currentProblem;
+                const playerIds = Object.keys(state.roomData.players || {});
+                const resetHands = dealCardsToMembers(prob, playerIds, state.roomData.leaderId);
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+                await updateDoc(roomRef, { tiles: [], hands: resetHands });
+            } else {
+                state.tiles = [];
+                state.selectedTileId = null;
+                updateTileCountUI();
+            }
+            SoundFX.remove();
+        });
+
+        document.getElementById('assemble-btn').addEventListener('click', () => startFoldSimulation(false));
+        document.getElementById('back-to-edit-btn').addEventListener('click', async () => {
+            if (state.isMultiplayer && state.roomCode) {
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+                await updateDoc(roomRef, { mode: 'edit' });
+            } else {
+                switchToEditMode();
+            }
+        });
+        document.getElementById('next-problem-btn').addEventListener('click', () => {
+            document.getElementById('problem-select').value = 'random';
+            loadProblem('random');
+        });
+        document.getElementById('skip-btn').addEventListener('click', () => {
+            if (!state.isMultiplayer) {
+                state.streak = 0;
+                document.getElementById('streak-val').textContent = 0;
+            }
+            document.getElementById('problem-select').value = 'random';
+            loadProblem('random');
+        });
+
+        document.getElementById('fold-slider').addEventListener('input', (e) => {
+            const val = Number(e.target.value) / 100;
+            state.foldProgress = val;
+            state.foldTargetProgress = val;
+        });
+
+        // Give Up（ギブアップ）モーダル
+        document.getElementById('giveup-btn').addEventListener('click', showGiveUpModal);
+        document.getElementById('close-giveup-btn').addEventListener('click', () => document.getElementById('giveup-modal').classList.add('hidden'));
+        document.getElementById('close-giveup-ok').addEventListener('click', () => document.getElementById('giveup-modal').classList.add('hidden'));
+        document.getElementById('apply-giveup-btn').addEventListener('click', applySampleNetToBoard);
+
+        // マルチプレイモーダル＆操作
+        document.getElementById('multi-open-btn').addEventListener('click', () => {
+            if (state.isMultiplayer) return;
+            document.getElementById('multi-modal').classList.remove('hidden');
+        });
+        document.getElementById('close-multi-btn').addEventListener('click', () => document.getElementById('multi-modal').classList.add('hidden'));
+        document.getElementById('create-room-btn').addEventListener('click', createMultiplayerRoom);
+        document.getElementById('join-room-btn').addEventListener('click', joinMultiplayerRoom);
+        document.getElementById('leave-room-btn').addEventListener('click', leaveMultiplayerRoom);
+        document.getElementById('copy-code-btn').addEventListener('click', () => {
+            if (!state.roomCode) return;
+            const temp = document.createElement('textarea');
+            temp.value = state.roomCode;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            setFeedback(`ルームコード「${state.roomCode}」をコピーしました！`, 'info');
+        });
+
+        // チャット送信＆定型指示ボタン
+        document.getElementById('chat-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text || !state.isMultiplayer || !state.roomCode) return;
+            input.value = '';
+            await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), {
+                sender: state.playerName || 'プレイヤー',
+                text,
+                createdAt: Date.now()
+            });
+        });
+
+        document.querySelectorAll('.quick-msg-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                if (!state.isMultiplayer || !state.roomCode) return;
+                const text = btn.getAttribute('data-msg');
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), {
+                    sender: state.playerName || 'プレイヤー',
+                    text,
+                    createdAt: Date.now()
+                });
+            });
+        });
+
+        // サウンド切り替え
+        document.getElementById('sound-btn').addEventListener('click', () => {
+            const muted = SoundFX.toggleMute();
+            document.getElementById('sound-on-icon').classList.toggle('hidden', muted);
+            document.getElementById('sound-off-icon').classList.toggle('hidden', !muted);
+        });
+
+        // キーボードショートカット
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') rotateSelectedTile(e.shiftKey ? -1 : 1);
+            if (e.key === 'Backspace' || e.key === 'Delete') deleteSelectedTile();
+        });
+
+        // 最初のお題をロード（立方体からスタート）
+        loadProblem('cube');
+
+        // メイン描画ループ開始
+        function loop() {
+            renderMain();
+            renderTargetPreview();
+            requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+    }
+
+    window.onload = init;
+    </script>
+</body>
+</html>
