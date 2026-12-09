@@ -337,39 +337,143 @@
         </div>
     </div>
 
-    <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
+    <script>
     /**
      * ============================================================================
      * 展開図パズル：立体クラフト（マルチプレイ＆非対称協力モード対応版）
      * ============================================================================
      */
 
-    // --- Firebase 初期化 ---
+    // --- ストレージ＆リアルタイム同期アダプタ（Firebase優先＋ローカルフォールバック） ---
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'polyhedron-net-craft';
-    let fbApp = null, db = null, auth = null, currentUser = null;
+    let fb = null; // { db, auth, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc }
+    let currentUser = null;
+    let initPromise = null;
+    let localFallbackUid = null;
+    const localChannel = (typeof BroadcastChannel !== 'undefined')
+        ? new BroadcastChannel('polyhedron_net_craft_sync')
+        : null;
+
+    function getEffectiveUserId() {
+        if (currentUser && currentUser.uid) return currentUser.uid;
+        if (fb && fb.auth && fb.auth.currentUser && fb.auth.currentUser.uid) {
+            currentUser = fb.auth.currentUser;
+            return currentUser.uid;
+        }
+        if (!localFallbackUid) {
+            localFallbackUid = 'guest_' + (typeof crypto !== 'undefined' && crypto.randomUUID
+                ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+                : Math.random().toString(36).slice(2, 14) + Date.now().toString(36));
+        }
+        return localFallbackUid;
+    }
 
     async function initFirebase() {
-        try {
-            if (typeof __firebase_config === 'undefined') return;
-            const firebaseConfig = JSON.parse(__firebase_config);
-            fbApp = initializeApp(firebaseConfig);
-            auth = getAuth(fbApp);
-            db = getFirestore(fbApp);
+        if (initPromise) return initPromise;
+        initPromise = (async () => {
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                    return false;
+                }
+                const firebaseConfig = typeof __firebase_config === 'string'
+                    ? JSON.parse(__firebase_config)
+                    : __firebase_config;
 
-            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                const cred = await signInWithCustomToken(auth, __initial_auth_token);
-                currentUser = cred.user;
-            } else {
-                const cred = await signInAnonymously(auth);
-                currentUser = cred.user;
+                if (!firebaseConfig || !firebaseConfig.apiKey) {
+                    return false;
+                }
+
+                // 動的インポートにより、オフラインやブロック時もスクリプト全体のクラッシュを防ぐ
+                const [appMod, authMod, fsMod] = await Promise.all([
+                    import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
+                    import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"),
+                    import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
+                ]);
+
+                const fbApp = appMod.initializeApp(firebaseConfig);
+                const auth = authMod.getAuth(fbApp);
+                const db = fsMod.getFirestore(fbApp);
+
+                fb = {
+                    db,
+                    auth,
+                    doc: fsMod.doc,
+                    getDoc: fsMod.getDoc,
+                    setDoc: fsMod.setDoc,
+                    updateDoc: fsMod.updateDoc,
+                    onSnapshot: fsMod.onSnapshot,
+                    collection: fsMod.collection,
+                    addDoc: fsMod.addDoc
+                };
+
+                if (auth.currentUser) {
+                    currentUser = auth.currentUser;
+                    return true;
+                }
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    try {
+                        const cred = await authMod.signInWithCustomToken(auth, __initial_auth_token);
+                        currentUser = cred.user;
+                        return true;
+                    } catch (tokenErr) {
+                        console.warn('Custom token sign-in failed, falling back to anonymous:', tokenErr);
+                    }
+                }
+
+                const anonCred = await authMod.signInAnonymously(auth);
+                currentUser = anonCred.user;
+                return true;
+            } catch (err) {
+                console.warn('Firebase unavailable, using local room sync fallback:', err);
+                fb = null;
+                return false;
             }
-        } catch (err) {
-            console.warn('Firebase init skipped or failed:', err);
+        })();
+        return initPromise;
+    }
+
+    // ローカルルームストレージ操作（Firebase未設定/オフライン時のフォールバック用）
+    const LocalRoomStore = {
+        key(code) { return `pnc_room_${appId}_${code}`; },
+        get(code) {
+            try {
+                const raw = localStorage.getItem(this.key(code));
+                return raw ? JSON.parse(raw) : null;
+            } catch { return null; }
+        },
+        set(code, data) {
+            try {
+                localStorage.setItem(this.key(code), JSON.stringify(data));
+                if (localChannel) localChannel.postMessage({ type: 'room_update', code });
+            } catch (e) { console.warn('localStorage write error:', e); }
+        },
+        update(code, patch) {
+            const cur = this.get(code);
+            if (!cur) return;
+            const next = { ...cur };
+            for (const [k, v] of Object.entries(patch)) {
+                if (k.startsWith('hands.')) {
+                    const uid = k.slice(6);
+                    next.hands = { ...(next.hands || {}), [uid]: v };
+                } else {
+                    next[k] = v;
+                }
+            }
+            this.set(code, next);
+        },
+        addMessage(code, msg) {
+            const cur = this.get(code);
+            if (!cur) return;
+            const messages = [...(cur.messages || []), { ...msg, id: Date.now() + Math.random() }].slice(-40);
+            this.set(code, { ...cur, messages });
         }
+    };
+
+    async function ensureOnlineReady() {
+        await initFirebase();
+        const uid = getEffectiveUserId();
+        return { useCloud: Boolean(fb && fb.db), uid };
     }
 
     // --- 1. 効果音システム (Web Audio API) ---
@@ -1463,7 +1567,7 @@
     function updateTileCountUI() {
         const badge = document.getElementById('tile-count-badge');
         if (state.isMultiplayer && state.roomData) {
-            const myId = currentUser?.uid;
+            const myId = getEffectiveUserId();
             const isLeader = state.roomData.leaderId === myId;
             if (isLeader) {
                 const reqTotal = state.currentProblem.recipe.reduce((s, r) => s + r.count, 0);
@@ -1485,8 +1589,8 @@
         container.innerHTML = '';
 
         // マルチプレイ時の表示分岐
-        if (state.isMultiplayer && state.roomData && currentUser) {
-            const myId = currentUser.uid;
+        if (state.isMultiplayer && state.roomData) {
+            const myId = getEffectiveUserId();
             const isLeader = state.roomData.leaderId === myId;
 
             if (isLeader) {
@@ -1568,10 +1672,10 @@
 
     // マルチプレイ：自分の手札から盤面へカードを出す
     async function playCardFromHand(handIdx, type) {
-        if (!state.isMultiplayer || !state.roomData || !currentUser) return;
+        if (!state.isMultiplayer || !state.roomData) return;
         if (state.mode !== 'edit') return;
 
-        const myId = currentUser.uid;
+        const myId = getEffectiveUserId();
         if (state.roomData.leaderId === myId) return;
 
         const myHand = [...((state.roomData.hands && state.roomData.hands[myId]) || [])];
@@ -1595,8 +1699,7 @@
         state.selectedTileId = newTile.id;
         SoundFX.place();
 
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
-        await updateDoc(roomRef, {
+        await patchRoomState({
             tiles: updatedTiles,
             [`hands.${myId}`]: myHand
         });
@@ -1612,8 +1715,8 @@
         }
 
         // マルチプレイ中でホストが問題を変えた場合はFirestoreで新ラウンド配布
-        if (state.isMultiplayer && state.roomData && currentUser) {
-            if (state.roomData.hostId === currentUser.uid) {
+        if (state.isMultiplayer && state.roomData) {
+            if (state.roomData.hostId === getEffectiveUserId()) {
                 startNewMultiplayerRound(chosen.id);
             }
             return;
@@ -1683,10 +1786,9 @@
 
         // マルチプレイでローカルからボタンを押した場合は全員に状態を同期
         if (state.isMultiplayer && !fromRemote && state.roomCode) {
-            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
             const nextScore = (result.valid && !state.clearedCurrent) ? (state.roomData.score || 0) + 1 : (state.roomData.score || 0);
             const nextStreak = result.valid ? (!state.clearedCurrent ? (state.roomData.streak || 0) + 1 : (state.roomData.streak || 0)) : 0;
-            await updateDoc(roomRef, {
+            await patchRoomState({
                 mode: 'fold',
                 score: nextScore,
                 streak: nextStreak,
@@ -1716,7 +1818,7 @@
             SoundFX.clear();
             setFeedback(result.message, 'success');
             // マルチプレイ時はホストのみ「次の問題へ」を表示
-            const canNext = !state.isMultiplayer || (state.roomData && state.roomData.hostId === currentUser?.uid);
+            const canNext = !state.isMultiplayer || (state.roomData && state.roomData.hostId === getEffectiveUserId());
             if (canNext) {
                 document.getElementById('next-problem-btn').classList.remove('hidden');
             }
@@ -1792,8 +1894,7 @@
         }));
 
         if (state.isMultiplayer && state.roomCode) {
-            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
-            await updateDoc(roomRef, {
+            await patchRoomState({
                 tiles: sampleTiles,
                 mode: 'edit'
             });
@@ -1810,6 +1911,26 @@
     }
 
     // --- 10.5 マルチプレイ（ルーム作成・合流・リーダー指名・ランダム手札配布） ---
+
+    async function patchRoomState(patch) {
+        if (!state.roomCode) return;
+        if (fb && fb.db) {
+            const roomRef = fb.doc(fb.db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
+            await fb.updateDoc(roomRef, patch);
+        } else {
+            LocalRoomStore.update(state.roomCode, patch);
+        }
+    }
+
+    async function postRoomMessage(sender, text) {
+        if (!state.roomCode) return;
+        const payload = { sender, text, createdAt: Date.now() };
+        if (fb && fb.db) {
+            await fb.addDoc(fb.collection(fb.db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), payload);
+        } else {
+            LocalRoomStore.addMessage(state.roomCode, payload);
+        }
+    }
 
     function generateRoomCode() {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1855,61 +1976,71 @@
 
     async function createMultiplayerRoom() {
         const errEl = document.getElementById('multi-error-msg');
+        const createBtn = document.getElementById('create-room-btn');
         errEl.classList.add('hidden');
 
-        if (!db || !currentUser) {
-            errEl.textContent = 'オンライン接続の準備中です。数秒後にもう一度お試しください。';
+        const origBtnHtml = createBtn.innerHTML;
+        createBtn.disabled = true;
+        createBtn.innerHTML = '<span>⏳</span> 部屋を作成中...';
+
+        try {
+            const { useCloud, uid: myId } = await ensureOnlineReady();
+
+            const rawName = document.getElementById('player-name-input').value.trim();
+            const playerName = rawName || 'ホスト';
+            state.playerName = playerName;
+
+            const code = generateRoomCode();
+            const firstProb = PROBLEMS[0];
+
+            const initialPlayers = {
+                [myId]: { uid: myId, name: playerName, joinedAt: Date.now() }
+            };
+
+            const roomPayload = {
+                code,
+                hostId: myId,
+                leaderId: myId,
+                problemId: firstProb.id,
+                mode: 'edit',
+                tiles: [],
+                players: initialPlayers,
+                hands: { [myId]: [] },
+                score: 0,
+                streak: 0,
+                roundId: 1,
+                createdAt: Date.now()
+            };
+
+            if (useCloud) {
+                const roomRef = fb.doc(fb.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+                await fb.setDoc(roomRef, roomPayload);
+                await postRoomMessage('システム', `${playerName} がルーム(${code})を作成しました！仲間を招待しよう。`);
+            } else {
+                LocalRoomStore.set(code, { ...roomPayload, messages: [] });
+                LocalRoomStore.addMessage(code, {
+                    sender: 'システム',
+                    text: `${playerName} がローカルルーム(${code})を作成しました！別タブから同じコードで合流できます。`,
+                    createdAt: Date.now()
+                });
+            }
+
+            enterMultiplayerRoom(code);
+            document.getElementById('multi-modal').classList.add('hidden');
+        } catch (err) {
+            console.error('Failed to create room:', err);
+            errEl.textContent = `部屋の作成に失敗しました: ${err.message || '通信エラー'}`;
             errEl.classList.remove('hidden');
-            return;
+        } finally {
+            createBtn.disabled = false;
+            createBtn.innerHTML = origBtnHtml;
         }
-
-        const rawName = document.getElementById('player-name-input').value.trim();
-        const playerName = rawName || 'ホスト';
-        state.playerName = playerName;
-
-        const code = generateRoomCode();
-        const myId = currentUser.uid;
-        const firstProb = PROBLEMS[0];
-
-        const initialPlayers = {
-            [myId]: { uid: myId, name: playerName, joinedAt: Date.now() }
-        };
-
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
-        await setDoc(roomRef, {
-            code,
-            hostId: myId,
-            leaderId: myId, // 初期状態ではホストがリーダー（後から他メンバーへ変更可能）
-            problemId: firstProb.id,
-            mode: 'edit',
-            tiles: [],
-            players: initialPlayers,
-            hands: { [myId]: [] },
-            score: 0,
-            streak: 0,
-            roundId: 1,
-            createdAt: Date.now()
-        });
-
-        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', code, 'messages'), {
-            sender: 'システム',
-            text: `${playerName} がルーム(${code})を作成しました！仲間を招待しよう。`,
-            createdAt: Date.now()
-        });
-
-        enterMultiplayerRoom(code);
-        document.getElementById('multi-modal').classList.add('hidden');
     }
 
     async function joinMultiplayerRoom() {
         const errEl = document.getElementById('multi-error-msg');
+        const joinBtn = document.getElementById('join-room-btn');
         errEl.classList.add('hidden');
-
-        if (!db || !currentUser) {
-            errEl.textContent = 'オンライン接続の準備中です。数秒後にもう一度お試しください。';
-            errEl.classList.remove('hidden');
-            return;
-        }
 
         const code = document.getElementById('join-code-input').value.trim().toUpperCase();
         if (code.length < 4) {
@@ -1918,41 +2049,58 @@
             return;
         }
 
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
-        const snap = await getDoc(roomRef);
-        if (!snap.exists()) {
-            errEl.textContent = 'そのルームコードの部屋が見つかりませんでした。';
+        const origBtnText = joinBtn.textContent;
+        joinBtn.disabled = true;
+        joinBtn.textContent = '接続中...';
+
+        try {
+            const { useCloud, uid: myId } = await ensureOnlineReady();
+
+            let data = null;
+            if (useCloud) {
+                const roomRef = fb.doc(fb.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+                const snap = await fb.getDoc(roomRef);
+                if (snap.exists()) data = snap.data();
+            } else {
+                data = LocalRoomStore.get(code);
+            }
+
+            if (!data) {
+                errEl.textContent = 'そのルームコードの部屋が見つかりませんでした。';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            const rawName = document.getElementById('player-name-input').value.trim();
+            const playerName = rawName || `プレイヤー${Math.floor(Math.random() * 90 + 10)}`;
+            state.playerName = playerName;
+
+            const updatedPlayers = {
+                ...(data.players || {}),
+                [myId]: { uid: myId, name: playerName, joinedAt: Date.now() }
+            };
+            const prob = PROBLEMS.find(p => p.id === data.problemId) || PROBLEMS[0];
+            const newHands = dealCardsToMembers(prob, Object.keys(updatedPlayers), data.leaderId);
+
+            if (useCloud) {
+                const roomRef = fb.doc(fb.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+                await fb.updateDoc(roomRef, { players: updatedPlayers, hands: newHands });
+            } else {
+                LocalRoomStore.update(code, { players: updatedPlayers, hands: newHands });
+            }
+
+            await postRoomMessage('システム', `${playerName} が合流しました！手札が再配布されました。`);
+
+            enterMultiplayerRoom(code);
+            document.getElementById('multi-modal').classList.add('hidden');
+        } catch (err) {
+            console.error('Failed to join room:', err);
+            errEl.textContent = `合流に失敗しました: ${err.message || '通信エラー'}`;
             errEl.classList.remove('hidden');
-            return;
+        } finally {
+            joinBtn.disabled = false;
+            joinBtn.textContent = origBtnText;
         }
-
-        const rawName = document.getElementById('player-name-input').value.trim();
-        const playerName = rawName || `プレイヤー${Math.floor(Math.random() * 90 + 10)}`;
-        state.playerName = playerName;
-        const myId = currentUser.uid;
-        const data = snap.data();
-
-        // 参加者登録＆現在の問題の手札を新規メンバーにも再配布
-        const updatedPlayers = {
-            ...(data.players || {}),
-            [myId]: { uid: myId, name: playerName, joinedAt: Date.now() }
-        };
-        const prob = PROBLEMS.find(p => p.id === data.problemId) || PROBLEMS[0];
-        const newHands = dealCardsToMembers(prob, Object.keys(updatedPlayers), data.leaderId);
-
-        await updateDoc(roomRef, {
-            players: updatedPlayers,
-            hands: newHands
-        });
-
-        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', code, 'messages'), {
-            sender: 'システム',
-            text: `${playerName} が合流しました！手札が再配布されました。`,
-            createdAt: Date.now()
-        });
-
-        enterMultiplayerRoom(code);
-        document.getElementById('multi-modal').classList.add('hidden');
     }
 
     function enterMultiplayerRoom(code) {
@@ -1967,56 +2115,47 @@
         document.getElementById('solo-guide-panel').classList.add('hidden');
         document.getElementById('room-code-display').textContent = code;
 
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
         let prevRoundId = null;
         let prevMode = null;
 
-        state.unsubRoom = onSnapshot(roomRef, (docSnap) => {
-            if (!docSnap.exists()) {
+        const applyRoomSnapshot = (data) => {
+            if (!data) {
                 leaveMultiplayerRoom();
                 setFeedback('ルームが解散されました。ソロモードに戻ります。', 'info');
                 return;
             }
 
-            const data = docSnap.data();
             state.roomData = data;
-            const myId = currentUser.uid;
+            const myId = getEffectiveUserId();
             const isHost = data.hostId === myId;
             const isLeader = data.leaderId === myId;
 
-            // お題データ同期
             const prob = PROBLEMS.find(p => p.id === data.problemId) || PROBLEMS[0];
             state.currentProblem = prob;
 
-            // ラウンド切り替わり検知
             if (prevRoundId !== data.roundId) {
                 prevRoundId = data.roundId;
                 state.clearedCurrent = false;
                 state.selectedTileId = null;
             }
 
-            // スコア同期
             state.score = data.score || 0;
             state.streak = data.streak || 0;
             document.getElementById('score-val').textContent = state.score;
             document.getElementById('streak-val').textContent = state.streak;
 
-            // ホスト専用UI制御
             document.getElementById('problem-select').classList.toggle('hidden', !isHost);
             document.getElementById('skip-btn').classList.toggle('hidden', !isHost);
             document.getElementById('giveup-btn').classList.toggle('hidden', !isLeader && !isHost);
             document.getElementById('host-leader-hint').classList.toggle('hidden', !isHost);
             document.getElementById('leader-spectate-badge').classList.toggle('hidden', !isLeader);
 
-            // お題の表示切り替え（リーダーにだけお題を見せる）
             updateProblemDisplayUI(prob, isLeader);
 
-            // ドラッグ中でなければ盤面タイルを同期
             if (state.draggingTileId === null) {
                 state.tiles = data.tiles || [];
             }
 
-            // モード同期（編集 <-> 3D折り畳み）
             if (data.mode === 'fold' && prevMode !== 'fold') {
                 startFoldSimulation(true);
             } else if (data.mode === 'edit' && prevMode !== 'edit') {
@@ -2028,21 +2167,13 @@
             renderPlayerList(data);
             buildPalette();
             updateTileCountUI();
-        }, (err) => {
-            console.error('Room snapshot error:', err);
-        });
+        };
 
-        // チャットメッセージ同期
-        const chatCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms', code, 'messages');
-        state.unsubChat = onSnapshot(chatCol, (snap) => {
-            const msgs = [];
-            snap.forEach(d => msgs.push(d.data()));
-            msgs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-            const recent = msgs.slice(-30);
-
+        const renderChatList = (msgs) => {
+            const sorted = [...msgs].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).slice(-30);
             const box = document.getElementById('chat-messages');
             box.innerHTML = '';
-            recent.forEach(m => {
+            sorted.forEach(m => {
                 const div = document.createElement('div');
                 if (m.sender === 'システム') {
                     div.className = 'text-[10px] text-indigo-600 font-bold bg-indigo-50/80 px-1.5 py-0.5 rounded';
@@ -2054,15 +2185,48 @@
                 box.appendChild(div);
             });
             box.scrollTop = box.scrollHeight;
-        }, (err) => {
-            console.error('Chat snapshot error:', err);
-        });
+        };
+
+        if (fb && fb.db) {
+            const roomRef = fb.doc(fb.db, 'artifacts', appId, 'public', 'data', 'rooms', code);
+            state.unsubRoom = fb.onSnapshot(roomRef, (docSnap) => {
+                applyRoomSnapshot(docSnap.exists() ? docSnap.data() : null);
+            }, (err) => console.error('Room snapshot error:', err));
+
+            const chatCol = fb.collection(fb.db, 'artifacts', appId, 'public', 'data', 'rooms', code, 'messages');
+            state.unsubChat = fb.onSnapshot(chatCol, (snap) => {
+                const msgs = [];
+                snap.forEach(d => msgs.push(d.data()));
+                renderChatList(msgs);
+            }, (err) => console.error('Chat snapshot error:', err));
+        } else {
+            // ローカルフォールバック監視（BroadcastChannel + storageイベント + 定期ポーリング）
+            const syncLocal = () => {
+                const data = LocalRoomStore.get(code);
+                applyRoomSnapshot(data);
+                if (data && data.messages) renderChatList(data.messages);
+            };
+            syncLocal();
+
+            const onStorage = (e) => { if (e.key === LocalRoomStore.key(code)) syncLocal(); };
+            const onBc = (e) => { if (e.data && e.data.code === code) syncLocal(); };
+            window.addEventListener('storage', onStorage);
+            if (localChannel) localChannel.addEventListener('message', onBc);
+            const timer = setInterval(syncLocal, 400);
+
+            state.unsubRoom = () => {
+                window.removeEventListener('storage', onStorage);
+                if (localChannel) localChannel.removeEventListener('message', onBc);
+                clearInterval(timer);
+            };
+            state.unsubChat = () => {};
+        }
     }
 
     function renderPlayerList(data) {
         const listEl = document.getElementById('player-list');
         listEl.innerHTML = '';
-        const myId = currentUser.uid;
+        const myId = getEffectiveUserId();
         const isHost = data.hostId === myId;
         const players = Object.values(data.players || {}).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
 
@@ -2096,15 +2260,14 @@
     }
 
     async function assignNewLeader(newLeaderId, newLeaderName) {
-        if (!state.isMultiplayer || !state.roomData || !currentUser) return;
-        if (state.roomData.hostId !== currentUser.uid) return;
+        if (!state.isMultiplayer || !state.roomData) return;
+        if (state.roomData.hostId !== getEffectiveUserId()) return;
 
         const prob = state.currentProblem;
         const playerIds = Object.keys(state.roomData.players || {});
         const newHands = dealCardsToMembers(prob, playerIds, newLeaderId);
 
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
-        await updateDoc(roomRef, {
+        await patchRoomState({
             leaderId: newLeaderId,
             tiles: [],
             mode: 'edit',
@@ -2112,21 +2275,16 @@
             roundId: (state.roomData.roundId || 1) + 1
         });
 
-        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), {
-            sender: 'システム',
-            text: `👑 ${newLeaderName} が新しいリーダーに指名されました！手札が配られました。`,
-            createdAt: Date.now()
-        });
+        await postRoomMessage('システム', `👑 ${newLeaderName} が新しいリーダーに指名されました！手札が配られました。`);
     }
 
     async function startNewMultiplayerRound(problemId) {
-        if (!state.isMultiplayer || !state.roomData || !currentUser) return;
+        if (!state.isMultiplayer || !state.roomData) return;
         const prob = PROBLEMS.find(p => p.id === problemId) || PROBLEMS[0];
         const playerIds = Object.keys(state.roomData.players || {});
         const newHands = dealCardsToMembers(prob, playerIds, state.roomData.leaderId);
 
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
-        await updateDoc(roomRef, {
+        await patchRoomState({
             problemId: prob.id,
             tiles: [],
             mode: 'edit',
@@ -2134,11 +2292,7 @@
             roundId: (state.roomData.roundId || 1) + 1
         });
 
-        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), {
-            sender: 'システム',
-            text: `🔄 新しいお題に切り替わりました！リーダーの指示を待とう。`,
-            createdAt: Date.now()
-        });
+        await postRoomMessage('システム', `🔄 新しいお題に切り替わりました！リーダーの指示を待とう。`);
     }
 
     function leaveMultiplayerRoom() {
@@ -2160,7 +2314,7 @@
     }
 
     async function syncTilesToFirestore(force = false) {
-        if (!state.isMultiplayer || !state.roomCode || !db) return;
+        if (!state.isMultiplayer || !state.roomCode) return;
         const now = Date.now();
         if (!force && now - state.lastSyncTime < 90) return;
         state.lastSyncTime = now;
@@ -2174,8 +2328,7 @@
             ownerId: t.ownerId || null
         }));
 
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
-        await updateDoc(roomRef, { tiles: cleanTiles });
+        await patchRoomState({ tiles: cleanTiles });
     }
 
     function escapeHtml(str) {
@@ -2296,12 +2449,11 @@
 
             // マルチプレイ時は自分の手札（または元の持ち主の手札）に戻す
             if (state.isMultiplayer && state.roomCode && state.roomData) {
-                const targetUid = removed.ownerId || currentUser?.uid;
+                const targetUid = removed.ownerId || getEffectiveUserId();
                 const isTargetLeader = state.roomData.leaderId === targetUid;
-                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
                 if (targetUid && !isTargetLeader && state.roomData.hands && state.roomData.hands[targetUid]) {
                     const updatedHand = [...state.roomData.hands[targetUid], removed.type];
-                    await updateDoc(roomRef, {
+                    await patchRoomState({
                         tiles: state.tiles,
                         [`hands.${targetUid}`]: updatedHand
                     });
@@ -2313,8 +2465,9 @@
     }
 
     // --- 12. 初期化＆イベント登録 ---
-    async function init() {
-        await initFirebase();
+    function init() {
+        // 画面描画の起動をブロックしないようバックグラウンドでFirebase初期化を開始
+        initFirebase();
 
         // セレクトボックスにお題を追加
         const select = document.getElementById('problem-select');
@@ -2352,8 +2505,7 @@
                 const prob = state.currentProblem;
                 const playerIds = Object.keys(state.roomData.players || {});
                 const resetHands = dealCardsToMembers(prob, playerIds, state.roomData.leaderId);
-                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
-                await updateDoc(roomRef, { tiles: [], hands: resetHands });
+                await patchRoomState({ tiles: [], hands: resetHands });
             } else {
                 state.tiles = [];
                 state.selectedTileId = null;
@@ -2365,8 +2517,7 @@
         document.getElementById('assemble-btn').addEventListener('click', () => startFoldSimulation(false));
         document.getElementById('back-to-edit-btn').addEventListener('click', async () => {
             if (state.isMultiplayer && state.roomCode) {
-                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode);
-                await updateDoc(roomRef, { mode: 'edit' });
+                await patchRoomState({ mode: 'edit' });
             } else {
                 switchToEditMode();
             }
@@ -2423,10 +2574,14 @@
             const text = input.value.trim();
             if (!text || !state.isMultiplayer || !state.roomCode) return;
             input.value = '';
-            await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomCode, 'messages'), {
-                sender: state.playerName || 'プレイヤー',
-                text,
-                createdAt: Date.now()
+            await postRoomMessage(state.playerName || 'プレイヤー', text);
+        });
+
+        document.querySelectorAll('.quick-msg-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                if (!state.isMultiplayer || !state.roomCode) return;
+                const text = btn.getAttribute('data-msg');
+                await postRoomMessage(state.playerName || 'プレイヤー', text);
             });
         });
 
@@ -2467,7 +2622,11 @@
         requestAnimationFrame(loop);
     }
 
-    window.onload = init;
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
     </script>
 </body>
 </html>
